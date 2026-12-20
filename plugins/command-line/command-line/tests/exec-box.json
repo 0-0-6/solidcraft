@@ -1,0 +1,9 @@
+{
+  "entry": "exec",
+  "description": "One line with bare values runs the command.",
+  "params": {"line": "solid.box 40 20 5"},
+  "expect": {
+    "reply": {"result": {"command": "solid.box"}},
+    "model": {"body_count": 1, "total": {"volume_mm3": 4000}}
+  }
+}

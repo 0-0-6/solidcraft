@@ -1,0 +1,9 @@
+[package]
+name = "wrap"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+wit-component = { version = "0.254", default-features = false }

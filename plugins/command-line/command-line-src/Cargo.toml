@@ -1,0 +1,23 @@
+[package]
+name = "command-line-src"
+version = "0.1.0"
+edition = "2024"
+build = "build.rs"
+
+# A crate of its own, not part of any workspace around it.
+[workspace]
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+wit-bindgen = "0.63"
+
+[build-dependencies]
+serde_json = "1"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

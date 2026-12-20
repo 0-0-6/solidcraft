@@ -1,0 +1,6 @@
+{
+  "entry": "run",
+  "description": "The press runs with nothing typed and changes no model.",
+  "params": {"panel": "cli", "event": "press", "path": "run", "row": null, "value": null},
+  "expect": {"model": {"body_count": 0}}
+}
