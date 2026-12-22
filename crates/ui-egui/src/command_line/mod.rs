@@ -22,9 +22,10 @@ use crate::ui_kit;
 use language::{Ask, Catalogue, Entry, Host, Info, Job, Outcome, Prompt, Say, State, ToolLine, Verb};
 
 pub(crate) const TITLE_KEY: &str = "ui.command_line.command";
-/// The part of a one-row panel that what was entered before may take, and the part of the field
-/// that the prompt may.
+/// The part of a one-row panel that what was entered before may take.
 const PROMPT_SHARE: f32 = 0.4;
+/// The part of the field that its note may take.
+const NOTE_SHARE: f32 = 0.6;
 
 #[derive(Default)]
 pub struct CommandLine {
@@ -332,26 +333,13 @@ impl CommandLine {
             _ => {}
         }
         let hint = if !prompt.entered.is_empty() { ask_words(&prompt.ask) } else { tr!("ui.command_line.hint").to_string() };
-        let t = Tokens::get();
-        let note = self.note(prompt, one_row).map(|(text, wrong)| {
-            let mut job =
-                egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(t.font_small), if wrong { t.error } else { t.text_dim });
-            job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width() * PROMPT_SHARE * 1.5);
-            ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))
-        });
+        let note = self.note(prompt, one_row);
         // A keyboard on the screen has no Escape: a button does the same while there is something
         // to take back.
-        let button = if self.line.is_empty() && !self.state.busy() { 0.0 } else { ui_kit::row_height() };
-        let reserve = button + note.as_ref().map_or(0.0, |note| note.size().x + t.space_16);
-        let response = ui_kit::shell_field_reserving(ui, id, &mut self.line, &hint, reserve);
+        let clear = (!self.line.is_empty() || self.state.busy()).then(|| tr!("ui.command_line.clear"));
+        let (response, clear) = ui_kit::shell_field_noted(ui, id, &mut self.line, &hint, note, NOTE_SHARE, clear);
         crate::scenario::publish_rect("command_line:field", response.rect);
-        if let Some(note) = note {
-            let at = egui::pos2(response.rect.right() - button - t.space_8 - note.size().x, response.rect.center().y - note.size().y / 2.0);
-            ui.painter().galley(at, note, t.text_dim);
-        }
-        if button > 0.0 {
-            let rect = egui::Rect::from_min_max(egui::pos2(response.rect.right() - button, response.rect.top()), response.rect.max);
-            let clear = ui_kit::icon_button_at(ui, rect, "close", tr!("ui.command_line.clear"));
+        if let Some(clear) = clear {
             crate::scenario::publish_rect("command_line:clear", clear.rect);
             crate::scenario::publish_handle("command_line:clear", clear.rect.center());
             if clear.clicked() {
@@ -393,6 +381,7 @@ impl CommandLine {
                 start = self.enter(app);
             }
         } else if open {
+            let t = Tokens::get();
             let rows: Vec<_> = prompt
                 .rows
                 .iter()

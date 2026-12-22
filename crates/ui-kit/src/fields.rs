@@ -2477,6 +2477,39 @@ pub fn shell_field_reserving(ui: &mut Ui, id: egui::Id, value: &mut String, hint
     .inner
 }
 
+/// A [`shell_search_field`] with a short note at its right end (what it waits for, or, when the
+/// flag is set, what is wrong) and, with `clear`, a button that takes the line back. Returns the
+/// field's response and the button's. The note is cut to `most` of the field's width.
+/// Tokens: shell_search_field tokens, font_small, text_dim, error, space_8.
+pub fn shell_field_noted(
+    ui: &mut Ui,
+    id: egui::Id,
+    value: &mut String,
+    hint: &str,
+    note: Option<(String, bool)>,
+    most: f32,
+    clear: Option<&str>,
+) -> (Response, Option<Response>) {
+    let t = Tokens::get();
+    let note = note.map(|(text, wrong)| {
+        let ink = if wrong { t.error } else { t.text_dim };
+        let mut job = egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(t.font_small), ink);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width() * most);
+        ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))
+    });
+    let button = if clear.is_some() { row_height() } else { 0.0 };
+    let reserve = button + note.as_ref().map_or(0.0, |note| note.size().x + t.space_16);
+    let response = shell_field_reserving(ui, id, value, hint, reserve);
+    let room = egui::Rect::from_min_max(egui::pos2(response.rect.right() - button, response.rect.top()), response.rect.max);
+    if let Some(note) = note {
+        let end = room.left_center() - vec2(t.space_8, 0.0);
+        let place = egui::Align2::RIGHT_CENTER.anchor_size(end, note.size());
+        ui.painter().galley(place.min, note, t.text_dim);
+    }
+    let button = clear.map(|label| crate::icon_button_at(ui, room, "close", label));
+    (response, button)
+}
+
 /// Compact icon action opening the shared searchable menu.
 pub fn searchable_icon_dropdown(ui: &mut Ui, icon: &'static str, label: &str, filter: &mut String, options: &[SearchOption<'_>]) -> Option<String> {
     searchable_dropdown_with(
