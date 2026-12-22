@@ -1,3 +1,4 @@
+use cad_geom::det::DetMath;
 use std::f64::consts::PI;
 
 use super::*;
@@ -93,7 +94,7 @@ fn a_cube_edge_in_an_isometric_view() {
 #[test]
 fn a_bevel_reads_its_angles_to_the_view_and_the_model() {
     let rise = 30f64.to_radians();
-    let bevel = (Vec3::ZERO, Vec3::new(rise.cos(), 0.0, rise.sin()) * 10.0);
+    let bevel = (Vec3::ZERO, Vec3::new(rise.det_cos(), 0.0, rise.det_sin()) * 10.0);
     let upright = Edge(Vec3::ZERO, Vec3::new(0.0, 0.0, 10.0));
     for (from, value) in [(AngleFrom::Horizontal, 30.0), (AngleFrom::Vertical, 60.0), (ModelAxis(Vec3::X), 30.0), (upright, 60.0)] {
         let m = angle(&front(), bevel, from, Projected).unwrap();
@@ -161,6 +162,31 @@ fn what_cant_be_measured_is_refused() {
     refused(chain(&front(), &[a, p, q], Along(Vec2::ZERO)), "direction to measure along");
     refused(chain(&front(), &[a, Vec3::new(f64::NAN, 0.0, 0.0), q], Horizontal), "model point");
     refused(chain(&skewed, &[a, p, q], Horizontal), "basis");
+}
+
+/// A linear dimension that would read 0 is still refused, and the refusal names the direction it
+/// measured along and what to use instead (#34609): the 40 x 30 x 20 box's corners (0,0,0) and
+/// (0,0,20) are one above the other in the front view (paper x along X, y along Z), so a horizontal
+/// dimension between them reads 0 while a vertical or aligned one reads 20; (0,0,0) and (40,0,0) are
+/// side by side, so a vertical one reads 0. Corners one behind the other (along Y, the view's
+/// normal) read 0 whichever way they are measured, so their refusal says so and not a direction.
+#[test]
+fn a_linear_dimension_that_reads_0_names_its_direction() {
+    let (corner, above, beside, behind) = (Vec3::ZERO, Vec3::new(0.0, 0.0, 20.0), Vec3::new(40.0, 0.0, 0.0), Vec3::new(0.0, 30.0, 0.0));
+    let says = |result: Result<Measured>, message: &str| match result {
+        Err(Invalid(why)) => assert_eq!(why, message),
+        other => panic!("expected the refusal {message:?}, got {other:?}"),
+    };
+    says(linear(&front(), corner, above, Horizontal, Projected), READS_ZERO_HORIZONTAL);
+    assert!(READS_ZERO_HORIZONTAL.contains("horizontal") && READS_ZERO_HORIZONTAL.contains("vertical or aligned"));
+    assert!(close(reads(linear(&front(), corner, above, Vertical, Projected)).0, 20.0));
+    assert!(close(reads(linear(&front(), corner, above, Aligned, Projected)).0, 20.0));
+    says(linear(&front(), corner, beside, Vertical, Projected), READS_ZERO_VERTICAL);
+    assert!(READS_ZERO_VERTICAL.contains("vertical") && READS_ZERO_VERTICAL.contains("horizontal or aligned"));
+    says(linear(&front(), corner, above, Along(Vec2::new(2.0, 0.0)), Projected), READS_ZERO_ALONG);
+    for direction in [Horizontal, Vertical, Aligned, Along(Vec2::X)] {
+        says(linear(&front(), corner, behind, direction, Projected), READS_ZERO_END_ON);
+    }
 }
 
 /// A corner at 0 and hole centres at 10, 30 and 60 along the front view's horizontal read 10, 20
@@ -336,16 +362,16 @@ fn a_cones_silhouettes_are_its_sides_the_view_sees_edge_on() {
     let ([a, b], foreshortened) = cone.silhouettes(&front()).unwrap();
     assert!(!foreshortened);
     for side in [a, b] {
-        assert!(close(side.len(), 1.0) && close(side.dot(Vec3::X), quarter.cos()) && side.dot(front().normal()).abs() < 1e-12, "{side:?}");
+        assert!(close(side.len(), 1.0) && close(side.dot(Vec3::X), quarter.det_cos()) && side.dot(front().normal()).abs() < 1e-12, "{side:?}");
     }
-    assert!(close(a.dot(b), (2.0 * quarter).cos()), "{a:?} {b:?}");
+    assert!(close(a.dot(b), (2.0 * quarter).det_cos()), "{a:?} {b:?}");
     // Its axis up the view's normal's slant: each side still holds the view's direction in its tangent plane.
     let tilted = Cone { axis: Vec3::Z, half_angle: PI / 6.0, ..cone };
     let ([a, b], foreshortened) = tilted.silhouettes(&iso()).unwrap();
     assert!(foreshortened);
     for side in [a, b] {
         let normal = side.cross(Vec3::Z.cross(side));
-        assert!(close(side.dot(Vec3::Z), (PI / 6.0).cos()) && normal.dot(iso().normal()).abs() < 1e-12, "{side:?}");
+        assert!(close(side.dot(Vec3::Z), (PI / 6.0).det_cos()) && normal.dot(iso().normal()).abs() < 1e-12, "{side:?}");
     }
     refused(Cone { axis: front().normal(), ..cone }.silhouettes(&front()), "end-on");
     refused(Cone { axis: Vec3::Z, half_angle: PI / 3.0, ..cone }.silhouettes(&iso()), "end-on");

@@ -3,6 +3,8 @@
 //! Upstream: none. One of the modules of the blend failure causes, re-exported from
 //! [`super`].
 
+use solidcore_failure::ErrorKind;
+
 use crate::topology::edge::NotBlendable;
 use crate::topology::{EdgeId, VertexId};
 use crate::{EntityRef, SolidError};
@@ -43,6 +45,21 @@ pub enum BlendRefusal {
         edge: EdgeId,
         /// Why.
         reason: NotBlendable,
+    },
+    /// A variable round of a closed edge whose law has a corner where the edge closes: its
+    /// slope along the edge at the edge's start differs from its slope at the edge's end
+    /// (as a law through points rising from its start and falling back to it does), as
+    /// [`crate::blend::fillet_law::FilletLaw::corner_parameters`] tells a corner inside the
+    /// edge. The round's two ends there are two touch circles of the one ball at the
+    /// edge's vertex, and a round closing on itself is joined there in one section, which
+    /// builds only where they nearly coincide (`blend_refusal::law_corner_where_it_closes`).
+    LawCornerWhereItCloses {
+        /// The closed edge.
+        edge: EdgeId,
+        /// The law's radius per unit length along the edge at its start.
+        start_slope: f64,
+        /// The law's radius per unit length along the edge at its end.
+        end_slope: f64,
     },
     /// A variable round of a closed edge whose law ends at another radius than it starts at,
     /// by more than the body's intersection tolerance: the edge's two ends are one vertex,
@@ -190,6 +207,24 @@ pub enum SetbackTooLongWhy {
 }
 
 impl BlendRefusal {
+    /// The stable [`ErrorKind`] of this refusal.
+    #[must_use]
+    #[allow(clippy::match_same_arms, reason = "one arm per cause")]
+    pub const fn kind(&self) -> ErrorKind {
+        match *self {
+            Self::ChamferAngleTooLarge { .. } => ErrorKind::FilletTooLarge,
+            Self::ContinuesInto { .. } => ErrorKind::TangentContinuationEnd,
+            Self::EdgeNotBlendable { .. } => ErrorKind::InvalidInput,
+            Self::LawCornerWhereItCloses { .. } => ErrorKind::InvalidInput,
+            Self::LawEndsApart { .. } => ErrorKind::InvalidInput,
+            Self::RoundTooSmall { .. } => ErrorKind::StripBelowResolution,
+            Self::SetbackTooLong { .. } => ErrorKind::CornersTakeWholeEdge,
+            Self::SetbackTooShort { .. } => ErrorKind::SetbackTooShort,
+            Self::SetbackUncertifiedWithinRails { .. } => ErrorKind::CornersTakeWholeEdge,
+            Self::SweptTurnPastSharpEdge { .. } => ErrorKind::FilletTooLarge,
+        }
+    }
+
     /// [`crate::SolidError::BlendRefused`] with this refusal, the status `code`.
     #[must_use]
     pub const fn error(self, operation: &'static str, code: i32) -> SolidError {
@@ -208,6 +243,7 @@ impl BlendRefusal {
             Self::ChamferAngleTooLarge { edge, .. } => EntityRef::Edge(edge),
             Self::ContinuesInto { edge, .. } => EntityRef::Edge(edge),
             Self::EdgeNotBlendable { edge, .. } => EntityRef::Edge(edge),
+            Self::LawCornerWhereItCloses { edge, .. } => EntityRef::Edge(edge),
             Self::LawEndsApart { edge, .. } => EntityRef::Edge(edge),
             Self::RoundTooSmall { edge, .. } => EntityRef::Edge(edge),
             Self::SetbackTooLong { vertex, .. } => EntityRef::Vertex(vertex),

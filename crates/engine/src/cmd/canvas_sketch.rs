@@ -9,6 +9,7 @@
 //! is checked before anything is decoded (a small, highly compressible PNG can declare a huge
 //! size), and the decoder itself runs under the same limit.
 
+use cad_geom::det::DetMath;
 use cad_values::Vec2;
 use serde_json::{Value, json};
 use solidcraft_doc::canvas::{Canvas, image_info};
@@ -140,6 +141,8 @@ fn to_sketch(s: &mut Session, p: &Value) -> Result<Value> {
     let r = super::sketch::create_sketch_with_plane(s, &json!({ "name": name }), plane, None)?;
     // `sketch.create` always reports the id of the sketch it made.
     let id = r.get("sketch").and_then(Value::as_u64).ok_or_else(|| bad(cmd, "could not start a sketch on the canvas"))?;
+    // A sketch takes its name trimmed, and a blank one is numbered: the reply says what it is called.
+    let name = r.get("name").and_then(Value::as_str).map_or(name, str::to_string);
     let tol = (sc * 0.01).max(1e-6);
     let made = super::sketch::edit_solve(s, &json!({}), cmd, false, |sk, _| {
         let (cs, _) = super::sketch_import::add_geometry(sk, &geom, &|q| q, 1.0, tol)?;
@@ -323,7 +326,7 @@ pub struct TracePlacement {
 impl TracePlacement {
     /// Anchored images use their displayed frame; other images use the canvas transform.
     pub fn new(canvas: &Canvas, frame: Option<[Vec2; 4]>, [w, h]: [usize; 2]) -> Self {
-        let (sin, cos) = canvas.angle.sin_cos();
+        let (sin, cos) = canvas.angle.det_sin_cos();
         let width = w as f64;
         Self { frame, center: canvas.center, flip: canvas.flip, sin, cos, scale: canvas.width / width, width, height: h as f64 }
     }
@@ -377,8 +380,9 @@ fn flood(rgb: &[[f64; 3]], w: usize, h: usize, seed: (usize, usize), tolerance: 
     let Some(&base) = rgb.get(seed.1 * w + seed.0) else { return mask };
     // The largest colour distance is white to black: sqrt(3) * 255.
     let limit = tolerance / 100.0 * 3f64.sqrt() * 255.0;
-    let near =
-        |i: usize| rgb.get(i).is_some_and(|c| ((c[0] - base[0]).powi(2) + (c[1] - base[1]).powi(2) + (c[2] - base[2]).powi(2)).sqrt() <= limit);
+    let near = |i: usize| {
+        rgb.get(i).is_some_and(|c| ((c[0] - base[0]).det_powi(2) + (c[1] - base[1]).det_powi(2) + (c[2] - base[2]).det_powi(2)).sqrt() <= limit)
+    };
     let mut stack = vec![(seed.0, seed.1)];
     if let Some(m) = mask.get_mut(seed.1 * w + seed.0) {
         *m = 1.0;
@@ -474,7 +478,7 @@ fn otsu(ink: &[f64]) -> f64 {
         }
         s0 += t as f64 * *c as f64;
         let (m0, m1) = (s0 / w0 as f64, (sum_all - s0) / w1 as f64);
-        let var = w0 as f64 * w1 as f64 * (m0 - m1).powi(2);
+        let var = w0 as f64 * w1 as f64 * (m0 - m1).det_powi(2);
         if var > best {
             best = var;
             best_t = (m0 + m1) / 2.0 / 255.0;
@@ -839,7 +843,7 @@ fn segments(l: &Loop, o: &Opts, straight: f64) -> Vec<Seg> {
     let sharp: Vec<bool> = (0..n)
         .map(|i| {
             let (u, v) = (p[i] - p[(i + n - 1) % n], p[(i + 1) % n] - p[i]);
-            (u.x * v.y - u.y * v.x).atan2(u.x * v.x + u.y * v.y).abs().to_degrees() > o.corner_angle
+            (u.x * v.y - u.y * v.x).det_atan2(u.x * v.x + u.y * v.y).abs().to_degrees() > o.corner_angle
         })
         .collect();
     let unit = |v: Vec2| {
@@ -872,6 +876,7 @@ fn segments(l: &Loop, o: &Opts, straight: f64) -> Vec<Seg> {
 
 #[cfg(test)]
 mod tests {
+    use cad_geom::det::DetMath;
     use serde_json::json;
 
     use crate::Session;
@@ -881,7 +886,7 @@ mod tests {
     fn drawing() -> image::RgbaImage {
         let mut img = image::RgbaImage::from_pixel(200, 100, image::Rgba([255, 255, 255, 255]));
         for (x, y, px) in img.enumerate_pixels_mut() {
-            let d = ((x as f64 - 50.0).powi(2) + (y as f64 - 50.0).powi(2)).sqrt();
+            let d = ((x as f64 - 50.0).det_powi(2) + (y as f64 - 50.0).det_powi(2)).sqrt();
             if (15.0..40.0).contains(&d) || ((120..180).contains(&x) && (20..80).contains(&y)) {
                 *px = image::Rgba([0, 0, 0, 255]);
             }
@@ -894,6 +899,20 @@ mod tests {
         let mut out = std::io::Cursor::new(Vec::new());
         drawing().write_to(&mut out, image::ImageFormat::Png).unwrap();
         image_file(&out.into_inner())
+    }
+
+    /// The reply names the sketch as the design holds it: a name is trimmed, and a blank one is
+    /// numbered like any new sketch.
+    #[test]
+    fn the_reply_names_the_sketch_as_the_design_holds_it() {
+        let mut s = Session::default();
+        s.execute("canvas.insert", &json!({"path": picture(), "plane": "XY", "width": 100, "center": [10, 5], "name": "Pic"})).unwrap();
+        let padded = s.execute("canvas.to_sketch", &json!({"name": "  Trace  "})).unwrap();
+        assert_eq!(padded["name"], json!("Trace"), "{padded}");
+        let blank = s.execute("canvas.to_sketch", &json!({"name": "   "})).unwrap();
+        let held = blank["sketch"].as_u64().and_then(|id| s.doc.feature(id)).map(|f| f.name.clone());
+        assert_eq!(blank["name"].as_str(), held.as_deref(), "{blank}");
+        assert_ne!(blank["name"], json!("   "), "{blank}");
     }
 
     #[test]
@@ -909,7 +928,7 @@ mod tests {
         // Ring (40, 15 px at 0.5 mm/px) and the 60x60 px square (30x30 mm, from x 60 to 90).
         let mut areas: Vec<f64> = ss.profiles.iter().map(|p| p.area).collect();
         areas.sort_by(|a, b| a.total_cmp(b));
-        let ring = std::f64::consts::PI * (20.0f64.powi(2) - 7.5f64.powi(2));
+        let ring = std::f64::consts::PI * (20.0f64.det_powi(2) - 7.5f64.det_powi(2));
         assert!(areas.iter().any(|a| (a - ring).abs() < ring * 0.03), "{areas:?}");
         assert!(areas.iter().any(|a| (a - 900.0).abs() < 900.0 * 0.03), "{areas:?}");
         // One undo step removes it again.
@@ -923,7 +942,7 @@ mod tests {
     fn shapes() -> String {
         let mut img = image::RgbaImage::from_pixel(200, 100, image::Rgba([255, 255, 255, 255]));
         for (x, y, px) in img.enumerate_pixels_mut() {
-            let d = ((x as f64 - 50.0).powi(2) + (y as f64 - 50.0).powi(2)).sqrt();
+            let d = ((x as f64 - 50.0).det_powi(2) + (y as f64 - 50.0).det_powi(2)).sqrt();
             if d < 12.0 {
                 *px = image::Rgba([200, 0, 0, 255]);
             } else if d < 30.0 {
@@ -962,7 +981,7 @@ mod tests {
         // The red disc, both reds (tolerance 20): one loop, the blue square left out.
         let r = s.execute("canvas.to_sketch", &json!({"at": at(75.0, 50.0), "tolerance": 20})).unwrap();
         assert_eq!((r["outlines"].as_u64(), r["holes"].as_u64()), (Some(1), Some(0)), "{r}");
-        let disc = std::f64::consts::PI * 15.0f64.powi(2);
+        let disc = std::f64::consts::PI * 15.0f64.det_powi(2);
         let a = areas(&s, &r);
         assert_eq!(a.len(), 1, "{a:?}");
         assert!((a[0] - disc).abs() < disc * 0.05, "{a:?} vs {disc}");
@@ -981,7 +1000,7 @@ mod tests {
         // The disc and the square, two separate regions: both outlines, in one sketch.
         let r = s.execute("canvas.to_sketch", &json!({"at": [at(75.0, 50.0), at(150.0, 50.0)]})).unwrap();
         assert_eq!((r["outlines"].as_u64(), r["holes"].as_u64()), (Some(2), Some(0)), "{r}");
-        let (disc, square) = (std::f64::consts::PI * 15.0f64.powi(2), 900.0);
+        let (disc, square) = (std::f64::consts::PI * 15.0f64.det_powi(2), 900.0);
         let a = areas(&s, &r);
         assert_eq!(a.len(), 2, "{a:?}");
         assert!((a[0] - disc).abs() < disc * 0.05 && (a[1] - square).abs() < square * 0.05, "{a:?}");
@@ -1083,7 +1102,7 @@ mod tests {
         // together one solid disc, with no hole between them.
         let r = s.execute("canvas.to_sketch", &json!({"at": [at(75.0, 50.0), at(50.0, 50.0)], "tolerance": 0})).unwrap();
         assert_eq!((r["outlines"].as_u64(), r["holes"].as_u64()), (Some(1), Some(0)), "{r}");
-        let disc = std::f64::consts::PI * 15.0f64.powi(2);
+        let disc = std::f64::consts::PI * 15.0f64.det_powi(2);
         let a = areas(&s, &r);
         assert!(a.len() == 1 && (a[0] - disc).abs() < disc * 0.05, "{a:?}");
     }
