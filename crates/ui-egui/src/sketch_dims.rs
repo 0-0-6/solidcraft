@@ -1037,7 +1037,8 @@ fn boxes(app: &SolveApp, ui: &mut egui::Ui, proj: &Proj, t: &mut Tool) -> Option
         }
         crate::scenario::publish_count("arc_centre_guides", guides.len() as f64);
     }
-    let focus = std::mem::take(&mut t.dims_focus);
+    // Points typed in the Command Line keep the keyboard there for the next one.
+    let focus = std::mem::take(&mut t.dims_focus) && !crate::command_line::typing(app, ui.ctx());
     // Egui processes ordinary Tab navigation before these floating text edits are drawn.
     // Remember the box that owned the keyboard and restore a focus within this tool after
     // drawing, so the last dimension wraps to the first rather than reaching the panels.

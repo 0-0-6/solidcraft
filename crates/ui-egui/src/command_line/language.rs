@@ -904,10 +904,13 @@ pub struct State {
     used: BTreeMap<String, Map<String, Value>>,
     /// Oldest first.
     pub log: Vec<Entry>,
+    /// The last line entered went wrong, and that was not taken back since.
+    pub wrong: bool,
 }
 
 impl State {
     pub fn say(&mut self, say: Say) {
+        self.wrong = true;
         self.note(Entry::Problem(say));
     }
 

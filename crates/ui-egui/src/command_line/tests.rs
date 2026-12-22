@@ -181,8 +181,10 @@ fn the_prompt_follows_the_line_as_it_is_typed() {
 fn suggestions_are_names_then_options_then_choices() {
     let mut t = Typist::new();
     let texts = |p: &Prompt| p.rows.iter().map(|r| r.text.clone()).collect::<Vec<_>>();
+    // The names that start with it come first, then those that hold it.
     let prompt = t.prompt("arra");
-    assert_eq!((texts(&prompt), prompt.armed), (vec!["ArrayLinear".to_string(), "ArrayPolar".into(), "ArrayPath".into()], true));
+    assert!(prompt.armed);
+    assert_eq!(texts(&prompt), ["ArrayLinear", "ArrayPolar", "ArrayPath", "SketchArrayPolar", "SketchArray"]);
     assert_eq!(texts(&t.prompt("box 40 o")), ["Operation="]);
     // The seldom used ones only once they are asked for.
     assert_eq!(texts(&t.prompt("box 40 cent")), ["Center=", "Centered="]);
@@ -419,7 +421,7 @@ fn a_refused_command_says_so_in_the_panel() {
     h.step(&json!({"click": {"handle": "command_line:clear"}})).unwrap();
     h.frames(2);
     assert_eq!(h.app.command_line.line, "");
-    assert!(h.app.command_line.quiet, "what went wrong goes with it");
+    assert!(!h.app.command_line.state.wrong, "what went wrong goes with it");
 }
 
 /// In a sketch the panel and the app's own drawing tool work as one: typed points go to the tool,

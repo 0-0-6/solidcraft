@@ -42,8 +42,6 @@ pub struct CommandLine {
     chosen: Option<usize>,
     /// The suggestions are put away until the line changes.
     dismissed: bool,
-    /// What went wrong last was taken back with Escape: it is no longer shown in the field.
-    quiet: bool,
     /// The earlier line an arrow key brought back, counted from the newest.
     recalled: Option<usize>,
     /// The field, and the key taken from it at the start of this frame.
@@ -117,6 +115,11 @@ pub(crate) fn available(app: &SolveApp) -> bool {
 pub(crate) fn start(app: &mut SolveApp) {
     app.preferences.command_line = true;
     app.command_line.focus = true;
+}
+
+/// The panel's field has the keyboard.
+pub(crate) fn typing(app: &SolveApp, ctx: &egui::Context) -> bool {
+    app.command_line.field.is_some_and(|id| ctx.memory(|m| m.has_focus(id)))
 }
 
 /// Takes a finished run's reply, and the field's own keys before shortcuts, focus changes and text editors see them.
@@ -269,7 +272,9 @@ impl CommandLine {
         }
         // Taller, the transcript above says what went wrong.
         let failed = match self.state.log.last() {
-            Some(Entry::Problem(say)) if one_row && !self.quiet && self.recalled.is_none() && (self.line.is_empty() || self.dismissed) => Some(say),
+            Some(Entry::Problem(say)) if one_row && self.state.wrong && self.recalled.is_none() && (self.line.is_empty() || self.dismissed) => {
+                Some(say)
+            }
             _ => None,
         };
         if let Some(say) = failed.or(prompt.problem.as_ref()) {
@@ -347,7 +352,7 @@ impl CommandLine {
                 self.state.cancel();
                 self.focus = true;
                 self.recalled = None;
-                self.quiet = true;
+                self.state.wrong = false;
             }
         }
         if self.focus || accepted.is_some() {
@@ -416,7 +421,7 @@ impl CommandLine {
             return None;
         }
         self.recalled = None;
-        self.quiet = false;
+        self.state.wrong = false;
         if !self.state.busy()
             && let Some((verb, placed)) = drawing(app)
         {
@@ -426,8 +431,6 @@ impl CommandLine {
                         crate::tools::place(app, (cad_values::Vec2::new(x, y), None));
                     }
                     self.line.clear();
-                    // The tool's own value box asks for the keyboard after a point.
-                    self.focus = true;
                     return None;
                 }
                 Ok(ToolLine::Finish(line)) => {
@@ -466,7 +469,7 @@ impl CommandLine {
     /// Escape takes back one thing at a time: the suggestions, the line, the command, then the
     /// keyboard.
     fn escape(&mut self, ctx: &egui::Context, id: egui::Id) {
-        self.quiet = true;
+        self.state.wrong = false;
         if self.chosen.take().is_some() {
             return;
         }
