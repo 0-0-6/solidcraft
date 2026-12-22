@@ -157,7 +157,7 @@ CommandSpec::new("view.ribbon_tabs_only", "Ribbon Tabs Only", crate::checked!("v
 CommandSpec::new("view.parts_library", "Parts library", parts_library)
     .icon("folder").noundo().doc_only().params("visible?: bool (omitted: toggle) → visible?; show the parts library card (window setting)"),
 CommandSpec::new("view.command_line", "Command Line", crate::checked!("view.command_line", command_line))
-    .icon("settings_keyboard").key("Ctrl+Shift+L").noundo().doc_only()
+    .icon("settings_keyboard").key("Ctrl+Shift+P").noundo().doc_only()
     .contract(&COMMAND_LINE_CONTRACT).output(output_schema_for::<CommandLinePanel>)
     .params("visible?: bool (omitted: toggle) → visible?; show the Command Line panel, where commands are typed (window setting)"),
 CommandSpec::new("view.toolbar_reset_all", "Reset All Toolbar Tabs", crate::checked!("view.toolbar_reset_all", toolbar_reset_all))

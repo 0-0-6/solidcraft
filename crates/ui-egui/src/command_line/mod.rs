@@ -19,7 +19,7 @@ use solidcraft_theme::Tokens;
 
 use crate::SolveApp;
 use crate::ui_kit;
-use language::{Ask, Catalogue, Entry, Host, Info, Job, Outcome, Prompt, Say, State};
+use language::{Ask, Catalogue, Entry, Host, Info, Job, Outcome, Prompt, Say, State, ToolLine, Verb};
 
 pub(crate) const TITLE_KEY: &str = "ui.command_line.command";
 /// The part of a one-row panel that what was entered before may take, and the part of the field
@@ -79,6 +79,10 @@ impl Host for AppHost<'_> {
     fn unit(&self) -> String {
         self.session.doc.units.clone()
     }
+
+    fn draws(&self, command: &str) -> bool {
+        self.session.active_sketch.is_some() && crate::tools::Tool::for_command(command).is_some()
+    }
 }
 
 fn catalogue() -> &'static Catalogue {
@@ -88,6 +92,20 @@ fn catalogue() -> &'static Catalogue {
         Catalogue::new(shown.map(|c| (c.id, c.label)))
     })
 }
+
+/// The drawing tool that waits for a point in the open 2D sketch, however it was started, and the
+/// points it has.
+fn drawing(app: &SolveApp) -> Option<(&'static Arc<Verb>, Vec<Placed>)> {
+    let tool = app.tool.as_ref()?;
+    let world = crate::open_meshing::shown_world(app);
+    if world.sketch(app.session.active_sketch?)?.sketch.view.three_d || !matches!(tool.kind, crate::tools::Kind::Draw(_)) {
+        return None;
+    }
+    let placed = tool.pts.iter().map(|(at, name)| (name.clone(), [at.x, at.y])).collect();
+    Some((catalogue().row(tool.cmd)?, placed))
+}
+
+type Placed = (Option<String>, [f64; 2]);
 
 /// The panel is for the model and sketch workspaces.
 pub(crate) fn available(app: &SolveApp) -> bool {
@@ -172,6 +190,16 @@ impl CommandLine {
         let prompt = {
             let mut host = AppHost { session: &mut app.session, info: &mut self.info };
             self.state.prompt(&mut host, catalogue(), &self.line)
+        };
+        let prompt = match drawing(app).filter(|_| !self.state.busy()) {
+            Some((verb, placed)) if !self.line.trim_start().starts_with(char::is_alphabetic) => {
+                let problem = language::for_tool(verb, &placed, &app.session.doc.units, &self.line).err();
+                let ask = language::tool_ask(verb, placed.len());
+                // The word being typed is not wrong yet.
+                let problem = problem.filter(|_| self.line.ends_with(' '));
+                Prompt { entered: verb.name.clone(), ask, problem, options: Vec::new(), rows: Vec::new(), armed: false }
+            }
+            _ => prompt,
         };
         let t = Tokens::get();
         if one_row {
@@ -296,13 +324,14 @@ impl CommandLine {
             accepted = Some(row);
         }
         match self.key.take() {
+            Some(Key::Escape) if self.line.is_empty() && drawing(app).is_some() => crate::tools::finish(app),
             Some(Key::Escape) => self.escape(&ctx, id),
             Some(Key::Tab) if open => accepted = Some(self.chosen.unwrap_or(0)),
             Some(key @ (Key::ArrowUp | Key::ArrowDown)) if open => self.choose(key == Key::ArrowDown, prompt),
             Some(key @ (Key::ArrowUp | Key::ArrowDown)) => self.recall(key == Key::ArrowUp),
             _ => {}
         }
-        let hint = if self.state.busy() { ask_words(&prompt.ask) } else { tr!("ui.command_line.hint").to_string() };
+        let hint = if !prompt.entered.is_empty() { ask_words(&prompt.ask) } else { tr!("ui.command_line.hint").to_string() };
         let t = Tokens::get();
         let note = self.note(prompt, one_row).map(|(text, wrong)| {
             let mut job =
@@ -399,6 +428,37 @@ impl CommandLine {
         }
         self.recalled = None;
         self.quiet = false;
+        if !self.state.busy()
+            && let Some((verb, placed)) = drawing(app)
+        {
+            match language::for_tool(verb, &placed, &app.session.doc.units, &self.line) {
+                Ok(ToolLine::Points(points)) => {
+                    for [x, y] in points {
+                        crate::tools::place(app, (cad_values::Vec2::new(x, y), None));
+                    }
+                    self.line.clear();
+                    // The tool's own value box asks for the keyboard after a point.
+                    self.focus = true;
+                    return None;
+                }
+                Ok(ToolLine::Finish(line)) => {
+                    self.line = line;
+                    if let Some(tool) = app.tool.as_mut() {
+                        tool.pts.clear();
+                        crate::sketch_dims::reset(tool);
+                    }
+                }
+                Ok(ToolLine::Other) if self.line.trim().is_empty() => {
+                    crate::tools::finish(app);
+                    return None;
+                }
+                Ok(ToolLine::Other) => {}
+                Err(say) => {
+                    self.state.say(say);
+                    return None;
+                }
+            }
+        }
         let outcome = {
             let mut host = AppHost { session: &mut app.session, info: &mut self.info };
             self.state.submit(&mut host, catalogue(), &self.line)
@@ -485,7 +545,11 @@ fn ask_words(ask: &Ask) -> String {
     match ask {
         Ask::Command => tr!("ui.command_line.command").into(),
         Ask::Input { name, form, offer } => {
-            let mut text = name.clone();
+            // `p0`, `p1`: the points of a shape that have no name of their own.
+            let mut text = match name.strip_prefix('P').and_then(|n| n.parse::<u8>().ok()) {
+                Some(at) => tr!("ui.command_line.point", number = &at.saturating_add(1).to_string()),
+                None => name.clone(),
+            };
             if !form.is_empty() {
                 text.push_str(&format!(" ({form})"));
             }

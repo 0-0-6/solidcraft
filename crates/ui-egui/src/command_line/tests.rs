@@ -4,6 +4,7 @@ use crate::scenario::Harness;
 
 /// The app, for the language: a few schemas and a selection.
 struct Fake {
+    draws: bool,
     selected: Vec<Value>,
     unit: &'static str,
 }
@@ -45,6 +46,10 @@ impl Host for Fake {
     fn unit(&self) -> String {
         self.unit.into()
     }
+
+    fn draws(&self, command: &str) -> bool {
+        self.draws && command.starts_with("sketch.")
+    }
 }
 
 /// A line of the language alone, with the runs it asked for.
@@ -58,7 +63,7 @@ struct Typist {
 impl Typist {
     fn new() -> Self {
         let names = Catalogue::new([("surface.thicken", "Thicken Surface"), ("solid.box", "Box"), ("other.box", "Box")]);
-        Self { host: Fake { selected: Vec::new(), unit: "mm" }, state: State::default(), names, ran: Vec::new() }
+        Self { host: Fake { draws: false, selected: Vec::new(), unit: "mm" }, state: State::default(), names, ran: Vec::new() }
     }
 
     fn enter(&mut self, line: &str) -> Outcome {
@@ -238,6 +243,32 @@ fn a_command_outside_the_table_opens_its_dialog_or_takes_what_it_requires() {
     assert_eq!(t.ran, [("surface.thicken".into(), json!({"thickness": "2", "flip": true}))]);
 }
 
+/// In a sketch, a name alone starts the app's tool; with inputs the line runs.
+#[test]
+fn a_shapes_name_alone_starts_its_tool() {
+    let mut t = Typist::new();
+    t.host.draws = true;
+    assert_eq!(t.enter("line"), Outcome::Open("sketch.line".into()));
+    assert!(!t.state.busy());
+    t.enter("line 0,0 1,1");
+    assert_eq!(t.ran.len(), 1);
+}
+
+#[test]
+fn a_line_for_a_drawing_tool_is_points_or_what_finishes_it() {
+    let t = Typist::new();
+    let circle = t.names.row("sketch.circle.center").unwrap();
+    let placed = [(None, [25.4, 50.8])];
+    let read = |placed: &[(Option<String>, [f64; 2])], line: &str| for_tool(circle, placed, "in", line);
+    assert_eq!(read(&[], "1,2 @1,0"), Ok(ToolLine::Points(vec![[25.4, 50.8], [50.8, 50.8]])));
+    assert_eq!(read(&placed, "@1,0"), Ok(ToolLine::Points(vec![[50.8, 50.8]])));
+    assert_eq!(read(&placed, "5"), Ok(ToolLine::Finish("Circle 1,2 5".into())));
+    assert_eq!(read(&[(Some("p3".into()), [0.0, 0.0])], "5"), Ok(ToolLine::Finish("Circle p3 5".into())));
+    assert_eq!(read(&placed, "Box 1 2 3"), Ok(ToolLine::Other));
+    assert_eq!(read(&placed, "1,2,3"), Err(Say::NotAPoint("1,2,3".into())));
+    assert_eq!((tool_ask(circle, 0), tool_ask(circle, 1)), (input("Center", "x,y", None), input("Radius", "", None)));
+}
+
 #[test]
 fn a_wrong_line_stays_whole_and_a_failed_command_gives_its_line_back() {
     let mut t = Typist::new();
@@ -322,7 +353,7 @@ fn a_typed_line_and_enter_run_and_the_field_keeps_the_keyboard() {
     h.app.home.open = false;
     h.frames(3);
     assert!(crate::scenario::rect_of("command_line:field").is_none(), "hidden until asked for");
-    h.step(&json!({"key": "L", "cmd": true, "shift": true})).unwrap();
+    h.step(&json!({"key": "P", "cmd": true, "shift": true})).unwrap();
     h.frames(6);
     let field = crate::scenario::rect_of("command_line:field").expect("the field");
     let viewport = h.app.viewport.rect.unwrap();
@@ -389,4 +420,34 @@ fn a_refused_command_says_so_in_the_panel() {
     h.frames(2);
     assert_eq!(h.app.command_line.line, "");
     assert!(h.app.command_line.quiet, "what went wrong goes with it");
+}
+
+/// In a sketch the panel and the app's own drawing tool work as one: typed points go to the tool,
+/// a number finishes a shape its clicks began, and an empty Enter or Escape ends it.
+#[test]
+fn typed_points_go_to_the_drawing_tool() {
+    let mut h = shown();
+    let enter = |h: &mut Harness, line: &str| {
+        type_in(h, line);
+        keys(h, &["Enter"]);
+        h.frames(4);
+    };
+    let curves = |h: &mut Harness| {
+        let sketch = h.app.session.execute("sketch.inspect", &json!({})).unwrap();
+        sketch["curves"].as_array().map_or(0, Vec::len)
+    };
+    enter(&mut h, "Sketch XY");
+    enter(&mut h, "Line");
+    assert_eq!(h.app.tool.as_ref().map(|t| t.cmd), Some("sketch.line"));
+    enter(&mut h, "0,0 40,0");
+    enter(&mut h, "@0,20");
+    assert_eq!(curves(&mut h), 2);
+    enter(&mut h, "Circle");
+    enter(&mut h, "10,10");
+    assert_eq!(h.app.tool.as_ref().map(|t| (t.cmd, t.pts.len())), Some(("sketch.circle.center", 1)));
+    enter(&mut h, "3");
+    assert_eq!(curves(&mut h), 3);
+    assert!(h.app.tool.as_ref().is_some_and(|t| t.pts.is_empty()), "ready for the next one");
+    keys(&mut h, &["Escape"]);
+    assert!(h.app.tool.is_none());
 }

@@ -22,7 +22,8 @@
     "ui.command_line.no_point_before": "{text} needs a point in numbers before it",
     "ui.command_line.needs": "A value is needed: {what}",
     "ui.command_line.too_long": "The line is too long",
-    "ui.command_line.clear": "Clear"
+    "ui.command_line.clear": "Clear",
+    "ui.command_line.point": "Point {number}"
   },
   "de": {
     "cmd.view_command_line": "Befehlszeile",
@@ -47,7 +48,8 @@
     "ui.command_line.no_point_before": "{text} braucht davor einen Punkt in Zahlen",
     "ui.command_line.needs": "Ein Wert wird benötigt: {what}",
     "ui.command_line.too_long": "Die Zeile ist zu lang",
-    "ui.command_line.clear": "Löschen"
+    "ui.command_line.clear": "Löschen",
+    "ui.command_line.point": "Punkt {number}"
   },
   "zh": {
     "cmd.view_command_line": "命令行",
@@ -72,7 +74,8 @@
     "ui.command_line.no_point_before": "{text} 之前需要一个用数字表示的点",
     "ui.command_line.needs": "需要一个值：{what}",
     "ui.command_line.too_long": "该行太长",
-    "ui.command_line.clear": "清除"
+    "ui.command_line.clear": "清除",
+    "ui.command_line.point": "点 {number}"
   },
   "ja": {
     "cmd.view_command_line": "コマンドライン",
@@ -97,7 +100,8 @@
     "ui.command_line.no_point_before": "{text} の前に数値の点が必要です",
     "ui.command_line.needs": "値が必要です: {what}",
     "ui.command_line.too_long": "行が長すぎます",
-    "ui.command_line.clear": "消去"
+    "ui.command_line.clear": "消去",
+    "ui.command_line.point": "点 {number}"
   },
   "ko": {
     "cmd.view_command_line": "명령줄",
@@ -122,7 +126,8 @@
     "ui.command_line.no_point_before": "{text} 앞에 숫자로 된 점이 필요합니다",
     "ui.command_line.needs": "값이 필요합니다: {what}",
     "ui.command_line.too_long": "줄이 너무 깁니다",
-    "ui.command_line.clear": "지우기"
+    "ui.command_line.clear": "지우기",
+    "ui.command_line.point": "점 {number}"
   },
   "vi": {
     "cmd.view_command_line": "Dòng lệnh",
@@ -147,7 +152,8 @@
     "ui.command_line.no_point_before": "{text} cần một điểm bằng số ở trước",
     "ui.command_line.needs": "Cần một giá trị: {what}",
     "ui.command_line.too_long": "Dòng quá dài",
-    "ui.command_line.clear": "Xóa"
+    "ui.command_line.clear": "Xóa",
+    "ui.command_line.point": "Điểm {number}"
   },
   "ar": {
     "cmd.view_command_line": "سطر الأوامر",
@@ -172,7 +178,8 @@
     "ui.command_line.no_point_before": "تحتاج {text} إلى نقطة بالأرقام قبلها",
     "ui.command_line.needs": "يلزم إدخال قيمة: {what}",
     "ui.command_line.too_long": "السطر طويل جدًا",
-    "ui.command_line.clear": "مسح"
+    "ui.command_line.clear": "مسح",
+    "ui.command_line.point": "النقطة {number}"
   },
   "he": {
     "cmd.view_command_line": "שורת הפקודה",
@@ -197,6 +204,7 @@
     "ui.command_line.no_point_before": "{text} דורש לפניו נקודה במספרים",
     "ui.command_line.needs": "נדרש ערך: {what}",
     "ui.command_line.too_long": "השורה ארוכה מדי",
-    "ui.command_line.clear": "ניקוי"
+    "ui.command_line.clear": "ניקוי",
+    "ui.command_line.point": "נקודה {number}"
   }
 }

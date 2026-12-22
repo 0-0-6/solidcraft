@@ -72,7 +72,7 @@ Keys handled by the window itself:
 | Key | Action |
 |---|---|
 | S | command search under the ribbon search field |
-| Ctrl+Shift+L | the [Command Line](command-line.md) |
+| Ctrl+Shift+P | the [Command Line](command-line.md) |
 | V | show or hide the selected bodies, sketches and planes; with a right-click menu open, its Show/Hide (a folder, the Origin folder, an origin plane) |
 | F2 | rename the selected browser or timeline item; with several bodies selected, all of them: the first takes the name, the others `name (2)`, `name (3)`…, as **Rename Selected Bodies** does in a selected body's menu |
 | F6 | fit the view to the selection, or to everything shown when nothing is selected; with a drawing open, fit the sheet (as End does) |

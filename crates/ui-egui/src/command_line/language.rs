@@ -22,6 +22,8 @@ pub trait Host {
     fn selected(&mut self) -> Vec<Value>;
     /// The design's length unit.
     fn unit(&self) -> String;
+    /// The app has a tool that takes this command's points or picks in the view.
+    fn draws(&self, command: &str) -> bool;
 }
 
 /// What there is to tell. The window puts it in words.
@@ -367,6 +369,11 @@ impl Catalogue {
             verbs.push(Arc::new(Verb { name, id: id.to_string(), plain: true, ..Verb::default() }));
         }
         Self { verbs }
+    }
+
+    /// The table's row for a command.
+    pub fn row(&self, id: &str) -> Option<&Arc<Verb>> {
+        self.verbs.iter().find(|v| v.id == id && !v.plain)
     }
 
     /// The commands a name can mean, best first, and whether the first is the one it means: its
@@ -1099,6 +1106,11 @@ impl State {
         let Some(mut active) = self.active.clone() else { return Outcome::Kept };
         active.look(host);
         let asked = self.missing(&active);
+        // Its name alone: what is missing is picked in the view, with the app's own tool.
+        if started && text.is_empty() && asked.is_some() && host.draws(&active.verb.id) {
+            self.cancel();
+            return Outcome::Open(active.verb.id.clone());
+        }
         if !text.is_empty() {
             let before = self.args.clone();
             if let Err(say) = self.absorb(&active, &text, !started) {
@@ -1240,6 +1252,54 @@ impl State {
                 row(format!("{}=", title(&s.name)), active.unset(&s).unwrap_or_default(), about)
             })
             .collect()
+    }
+}
+
+/// A line typed while a drawing tool waits for a point.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ToolLine {
+    /// Points for the tool, in mm.
+    Points(Vec<[f64; 2]>),
+    /// It goes on with something else, such as a radius: the whole command as a line.
+    Finish(String),
+    /// Another command.
+    Other,
+}
+
+/// Reads a line for a drawing tool. `placed` are the points it has: a point's name or its place in
+/// mm.
+pub fn for_tool(verb: &Verb, placed: &[(Option<String>, [f64; 2])], unit: &str, line: &str) -> Result<ToolLine, Say> {
+    let words = tokens(line);
+    if words.is_empty() || words.iter().any(|w| w.starts_with(char::is_alphabetic)) {
+        return Ok(ToolLine::Other);
+    }
+    let unit = millimetres(unit);
+    let shown = |at: &[f64; 2]| at.iter().map(|v| (v / unit).to_string()).collect::<Vec<_>>();
+    if words.iter().any(|w| !w.contains(',')) {
+        let given = placed.iter().map(|(name, at)| name.clone().unwrap_or_else(|| shown(at).join(",")));
+        let all: Vec<String> = [verb.name.clone()].into_iter().chain(given).chain(words).collect();
+        return Ok(ToolLine::Finish(all.join(" ")));
+    }
+    let before = placed.last().and_then(|(_, at)| shown(at).iter().map(|v| v.parse().ok()).collect());
+    let mut reading = Reading { unit, before };
+    let read = |word: &String| match reading.point(word, true)? {
+        Value::Array(at) => match at.iter().filter_map(Value::as_f64).collect::<Vec<_>>()[..] {
+            [x, y] if at.len() == 2 => Ok([x, y]),
+            _ => Err(Say::NotAPoint(word.clone())),
+        },
+        _ => Err(Say::NotAPoint(word.clone())),
+    };
+    words.iter().map(read).collect::<Result<_, _>>().map(ToolLine::Points)
+}
+
+/// What a drawing tool waits for after `placed` points.
+pub fn tool_ask(verb: &Verb, placed: usize) -> Ask {
+    match verb.inputs.get(placed) {
+        Some(slot) if !matches!(slot.kind, Kind::Points(_)) => {
+            let form = if slot.kind == Kind::Point { "x,y" } else { "" };
+            Ask::Input { name: title(&slot.name), form, offer: None }
+        }
+        _ => Ask::NextPoint,
     }
 }
 

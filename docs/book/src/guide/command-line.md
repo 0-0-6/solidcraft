@@ -6,7 +6,7 @@ The Command Line runs commands you type. A command is its name, then its inputs,
 Box 40 20 5 Operation=join
 ```
 
-Press **Ctrl+Shift+L** to show it and type in it. It sits in the bottom row beside the History, and
+Press **Ctrl+Shift+P** to show it and type in it. It sits in the bottom row beside the History, and
 can be dragged to a side, where it is taller and shows what ran before. Its **×** hides it again;
 so does **Preferences › Layout › Panels › Command Line**.
 
@@ -29,6 +29,10 @@ Circle 10,10 3
 Finish
 Extrude 5
 ```
+
+In an open sketch, a shape's name alone starts its drawing tool: `Line`, then click in the view or
+type points, in any order. A value finishes what clicks began: `Circle`, a click for the centre, then
+`5`. Enter on an empty line ends the tool. Typed points also go to a tool started from the toolbar.
 
 | Key | |
 |---|---|
