@@ -38,5 +38,5 @@ Extrude 5
 | Esc | clear the line, then cancel the command, then leave the field |
 
 Every command can be typed. The usual ones have short names, such as `Box`, `Line`, `Fillet` and
-`Union`. Any other goes by its label run together (`ThickenSurface`) or by its id
-(`surface.thicken`). Its name alone opens its dialog.
+`Union`. Any other goes by its label run together (`OffsetSurface`) or by its id
+(`surface.offset`). Its name alone opens its dialog.

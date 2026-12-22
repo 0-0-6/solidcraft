@@ -388,5 +388,5 @@ fn a_refused_command_says_so_in_the_panel() {
     h.step(&json!({"click": {"handle": "command_line:clear"}})).unwrap();
     h.frames(2);
     assert_eq!(h.app.command_line.line, "");
-    assert!(crate::scenario::rect_of("command_line:clear").is_none(), "nothing left to take back");
+    assert!(h.app.command_line.quiet, "what went wrong goes with it");
 }

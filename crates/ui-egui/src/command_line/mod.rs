@@ -41,6 +41,8 @@ pub struct CommandLine {
     chosen: Option<usize>,
     /// The suggestions are put away until the line changes.
     dismissed: bool,
+    /// What went wrong last was taken back with Escape: it is no longer shown in the field.
+    quiet: bool,
     /// The earlier line an arrow key brought back, counted from the newest.
     recalled: Option<usize>,
     /// The field, and the key taken from it at the start of this frame.
@@ -238,7 +240,7 @@ impl CommandLine {
         }
         // Taller, the transcript above says what went wrong.
         let failed = match self.state.log.last() {
-            Some(Entry::Problem(say)) if one_row && self.recalled.is_none() && (self.line.is_empty() || self.dismissed) => Some(say),
+            Some(Entry::Problem(say)) if one_row && !self.quiet && self.recalled.is_none() && (self.line.is_empty() || self.dismissed) => Some(say),
             _ => None,
         };
         if let Some(say) = failed.or(prompt.problem.as_ref()) {
@@ -322,11 +324,13 @@ impl CommandLine {
             let rect = egui::Rect::from_min_max(egui::pos2(response.rect.right() - button, response.rect.top()), response.rect.max);
             let clear = ui_kit::icon_button_at(ui, rect, "close", tr!("ui.command_line.clear"));
             crate::scenario::publish_rect("command_line:clear", clear.rect);
+            crate::scenario::publish_handle("command_line:clear", clear.rect.center());
             if clear.clicked() {
                 self.line.clear();
                 self.state.cancel();
                 self.focus = true;
                 self.recalled = None;
+                self.quiet = true;
             }
         }
         if self.focus || accepted.is_some() {
@@ -394,6 +398,7 @@ impl CommandLine {
             return None;
         }
         self.recalled = None;
+        self.quiet = false;
         let outcome = {
             let mut host = AppHost { session: &mut app.session, info: &mut self.info };
             self.state.submit(&mut host, catalogue(), &self.line)
@@ -412,6 +417,7 @@ impl CommandLine {
     /// Escape takes back one thing at a time: the suggestions, the line, the command, then the
     /// keyboard.
     fn escape(&mut self, ctx: &egui::Context, id: egui::Id) {
+        self.quiet = true;
         if self.chosen.take().is_some() {
             return;
         }

@@ -353,7 +353,7 @@ impl Catalogue {
             if known.contains(id) {
                 continue;
             }
-            // The label run together (`Thicken Surface`: `ThickenSurface`), or the id when that
+            // The label run together (`Offset Surface`: `OffsetSurface`), or the id when that
             // name is taken.
             let short: String = label
                 .split(|c: char| !c.is_alphanumeric())
