@@ -1029,7 +1029,10 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
         let instance = layout.instance(&id).ok();
         if instance.is_none()
             && (Product::NEW_RENDER.contains(&product)
-                || matches!(product, Product::DrawingSheets | Product::DrawingInspector | Product::Timeline2d | Product::PartsLibrary | Product::CommandLine))
+                || matches!(
+                    product,
+                    Product::DrawingSheets | Product::DrawingInspector | Product::Timeline2d | Product::PartsLibrary | Product::CommandLine
+                ))
             && visible
             && product.available(app)
             && adding.is_none()

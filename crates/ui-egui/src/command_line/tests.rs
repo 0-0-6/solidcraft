@@ -28,7 +28,9 @@ impl Host for Fake {
             "solid.sphere" => json!({"properties": {"radius": length(), "center": place()}}),
             "solid.fillet" => json!({"properties": {"radius": length(), "edges": {"type": "array"}}}),
             "sketch.line" => json!({"properties": {"points": {"type": "array", "items": place()}, "closed": {"type": "boolean"}}}),
-            "sketch.move" => json!({"properties": {"translate": {"type": "array", "items": {"type": "number"}}, "entities": {"type": "array", "items": {"type": "string"}}}}),
+            "sketch.move" => {
+                json!({"properties": {"translate": {"type": "array", "items": {"type": "number"}}, "entities": {"type": "array", "items": {"type": "string"}}}})
+            }
             "sketch.text" => json!({"properties": {"text": {"type": "string"}, "at": place(), "height": length()}}),
             "surface.thicken" => json!({"required": ["thickness"], "properties": {"thickness": length(), "flip": {"type": "boolean"}}}),
             _ => Value::Null,
@@ -110,7 +112,14 @@ fn a_name_means_its_command_or_the_only_one_that_starts_so() {
         let (hits, sure) = names.find(text);
         (hits.first().map(|v| v.id.clone()).unwrap_or_default(), sure)
     };
-    for (text, id) in [("box", "solid.box"), ("solid.box", "solid.box"), ("BooleanUnion", "solid.combine"), ("sph", "solid.sphere"), ("thicken", "surface.thicken"), ("other.box", "other.box")] {
+    for (text, id) in [
+        ("box", "solid.box"),
+        ("solid.box", "solid.box"),
+        ("BooleanUnion", "solid.combine"),
+        ("sph", "solid.sphere"),
+        ("thicken", "surface.thicken"),
+        ("other.box", "other.box"),
+    ] {
         assert_eq!(first(text), (id.to_string(), true), "{text}");
     }
     assert!(!first("arra").1, "three arrays");
@@ -256,7 +265,22 @@ fn a_text_takes_the_whole_line_when_it_is_asked_for() {
 #[test]
 fn odd_text_is_refused_not_a_crash() {
     let long = "9".repeat(MAX_LINE + 1);
-    for line in ["é 1", "box é=1", "box = =", "box \"", "line @", "line [", "line ,, @1,1", "box  é", "union , ,", "move -", "fillet \"\" \"\"", "box ={[(", "line 1e999,0 0,0", &long] {
+    for line in [
+        "é 1",
+        "box é=1",
+        "box = =",
+        "box \"",
+        "line @",
+        "line [",
+        "line ,, @1,1",
+        "box  é",
+        "union , ,",
+        "move -",
+        "fillet \"\" \"\"",
+        "box ={[(",
+        "line 1e999,0 0,0",
+        &long,
+    ] {
         let mut t = Typist::new();
         for end in line.char_indices().map(|(i, c)| i + c.len_utf8()).take(64) {
             for row in t.prompt(&line[..end]).rows {

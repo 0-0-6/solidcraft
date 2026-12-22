@@ -29,8 +29,14 @@ pub trait Host {
 pub enum Say {
     Unknown(String),
     Several(String),
-    TooMany { command: String, text: String },
-    NoOption { command: String, option: String },
+    TooMany {
+        command: String,
+        text: String,
+    },
+    NoOption {
+        command: String,
+        option: String,
+    },
     NotAPoint(String),
     NotADirection(String),
     PlainNumbers(String),
@@ -46,7 +52,11 @@ pub enum Say {
 pub enum Ask {
     Command,
     /// An input, how it is written, and what an empty line gives it.
-    Input { name: String, form: &'static str, offer: Option<String> },
+    Input {
+        name: String,
+        form: &'static str,
+        offer: Option<String>,
+    },
     /// An input that comes from the selection.
     Select(String),
     NextPoint,
@@ -302,10 +312,7 @@ impl Kind {
 
     /// Comes from what is selected in the view when it is not typed.
     fn selects(&self) -> bool {
-        matches!(
-            self,
-            Kind::Edges | Kind::Faces | Kind::Face | Kind::Bodies | Kind::Body | Kind::Tools | Kind::Ents | Kind::Ent(_) | Kind::Selection
-        )
+        matches!(self, Kind::Edges | Kind::Faces | Kind::Face | Kind::Bodies | Kind::Body | Kind::Tools | Kind::Ents | Kind::Ent(_) | Kind::Selection)
     }
 }
 
@@ -842,7 +849,10 @@ pub enum Outcome {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
     /// A command that ran, and what came of it.
-    Ran { line: String, result: String },
+    Ran {
+        line: String,
+        result: String,
+    },
     Problem(Say),
 }
 

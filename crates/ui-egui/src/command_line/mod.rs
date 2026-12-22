@@ -178,9 +178,13 @@ impl CommandLine {
     fn transcript(&mut self, ui: &mut egui::Ui, height: f32) {
         let t = Tokens::get();
         let mut back = None;
-        egui::ScrollArea::vertical().id_salt("command_line_log").max_height(height).min_scrolled_height(height).auto_shrink([false, false]).stick_to_bottom(true).show(
-            ui,
-            |ui| {
+        egui::ScrollArea::vertical()
+            .id_salt("command_line_log")
+            .max_height(height)
+            .min_scrolled_height(height)
+            .auto_shrink([false, false])
+            .stick_to_bottom(true)
+            .show(ui, |ui| {
                 for entry in &self.state.log {
                     match entry {
                         Entry::Ran { line, result } => {
@@ -199,8 +203,7 @@ impl CommandLine {
                         }
                     }
                 }
-            },
-        );
+            });
         if let Some(line) = back {
             self.put(line);
         }
@@ -272,7 +275,8 @@ impl CommandLine {
         // A press on a suggestion lands before the field loses the keyboard to it.
         if open
             && let Some(at) = ctx.input(|i| if i.pointer.primary_pressed() { i.pointer.interact_pos() } else { None })
-            && let Some(row) = ctx.data(|d| d.get_temp::<Vec<egui::Rect>>(list.with("rows"))).and_then(|rows| rows.iter().position(|r| r.contains(at)))
+            && let Some(row) =
+                ctx.data(|d| d.get_temp::<Vec<egui::Rect>>(list.with("rows"))).and_then(|rows| rows.iter().position(|r| r.contains(at)))
         {
             accepted = Some(row);
         }
@@ -388,15 +392,28 @@ impl CommandLine {
         let last = prompt.rows.len().saturating_sub(1);
         let from = self.chosen.or(prompt.armed.then_some(0));
         self.chosen = Some(match from {
-            None => if down { 0 } else { last },
-            Some(at) if down => if at >= last { 0 } else { at + 1 },
+            None => {
+                if down {
+                    0
+                } else {
+                    last
+                }
+            }
+            Some(at) if down => {
+                if at >= last {
+                    0
+                } else {
+                    at + 1
+                }
+            }
             Some(at) => at.checked_sub(1).unwrap_or(last),
         });
     }
 
     /// An arrow key with no suggestions: the lines that ran before.
     fn recall(&mut self, older: bool) {
-        let mut ran: Vec<&String> = self.state.log.iter().rev().filter_map(|e| if let Entry::Ran { line, .. } = e { Some(line) } else { None }).collect();
+        let mut ran: Vec<&String> =
+            self.state.log.iter().rev().filter_map(|e| if let Entry::Ran { line, .. } = e { Some(line) } else { None }).collect();
         ran.dedup();
         let at = match (self.recalled, older) {
             (None, true) => Some(0),
