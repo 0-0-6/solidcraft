@@ -267,6 +267,28 @@ pub struct RibbonTabsOnlyParams {
     pub on: Option<bool>,
 }
 
+/// `view.command_line`: show or hide the Command Line panel. A window setting the app keeps: not
+/// saved with the design and not an undo step.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CommandLinePanelParams {
+    /// True shows the panel, false hides it; omitted switches between the two.
+    #[serde(default)]
+    pub visible: Option<bool>,
+}
+
+/// What `view.command_line` returns: the request echoed. The window applies it to its
+/// preference; the design is not changed and nothing is added to undo.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CommandLinePanel {
+    /// The requested state; absent when the call asked to switch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visible: Option<bool>,
+    /// In the warn parameter-check mode: what the call's parameters got wrong.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub param_warnings: Vec<String>,
+}
+
 /// `view.toolbar_reset_all`: put every toolbar tab's buttons back to their defaults (#11471).
 /// It takes no parameters.
 #[derive(Debug, Deserialize, JsonSchema)]

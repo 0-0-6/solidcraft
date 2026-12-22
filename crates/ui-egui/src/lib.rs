@@ -50,6 +50,7 @@ mod colour_tokens_tests;
 #[cfg(test)]
 mod colour_vision_tests;
 pub mod command_help;
+pub mod command_line;
 pub mod command_sketch;
 pub mod context_menu;
 mod context_menu_browser;
@@ -1046,6 +1047,8 @@ pub struct SolveApp {
     pub design_report: Option<design_report::DesignReport>,
     /// The Bill of Materials window, when open.
     pub bom: Option<bom_panel::BomPanel>,
+    /// The Command Line panel's line, transcript and command in progress.
+    pub command_line: command_line::CommandLine,
     material_card_review: Option<material_card_review::ReviewWindow>,
     /// Context menus, rename box and Properties window.
     pub menu: context_menu::MenuState,
@@ -1554,6 +1557,7 @@ impl SolveApp {
             sketch_report: None,
             design_report: None,
             bom: None,
+            command_line: Default::default(),
             material_card_review: None,
             menu: context_menu::MenuState::default(),
             gesture: mouse_gesture::State::default(),
@@ -2656,6 +2660,9 @@ impl SolveApp {
                 "view.parts_library" => {
                     self.preferences.library_open = v.get("visible").and_then(Value::as_bool).unwrap_or(!self.preferences.library_open)
                 }
+                "view.command_line" => {
+                    self.preferences.command_line = v.get("visible").and_then(Value::as_bool).unwrap_or(!self.preferences.command_line)
+                }
                 // The Browser tree panel is a panel of the layout: closing it from its host menu
                 // leaves no way back, so this command opens it again (#16058). Closing it here
                 // closes it in the layout too, so a second toggle reads the closed state.
@@ -3351,6 +3358,10 @@ impl SolveApp {
         }
         if id == "ui.palette" {
             shortcut_box::open(self, None);
+            return;
+        }
+        if id == "view.command_line" {
+            command_line::start(self);
             return;
         }
         timeline::stop_playback(self);
@@ -5743,6 +5754,7 @@ impl SolveApp {
             panel_runtime::reserve_host_input(self, ctx);
             if !keymap::capturing(self) {
                 expression_complete::begin_frame(ctx);
+                command_line::begin_frame(self, ctx);
             }
             agent_chat::toggle_shortcut(self, ctx);
             // A digit for a construction line's Length box is not a shortcut (#10258).
@@ -5805,6 +5817,7 @@ impl SolveApp {
             panel_runtime::reserve_host_input(self, ctx);
             if !keymap::capturing(self) {
                 expression_complete::begin_frame(ctx);
+                command_line::begin_frame(self, ctx);
             }
             if !self.preferences.workspace_follows_view || workspace::focused_sketch(self).is_some() {
                 sketch_construction::claim_typed_length(self, ctx);

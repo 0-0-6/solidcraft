@@ -1378,6 +1378,7 @@ tab matches …`, without naming the tab.
 
 ### `ui.prefs` settings
 
+- `command_line` (default false): show the Command Line panel; also available in Preferences → Layout → Panels
 - `library_open` (default false): show the parts library at the window's left; also available in Preferences → Layout → Panels and through the app bar's documents button (`|||`, Show/Hide parts library). It replaced the document browser (#8206): that browser's `show_document_browser`, `library_thumbnail_size` and saved `document_library` state are read past and no longer written.
 
 `render_previous_geometry_budget` (Graphics, default false) restores the previous fixed Render preview geometry budget: 512 MiB on 64-bit desktop, 128 MiB elsewhere. With it off, desktop uses the device-based budget.

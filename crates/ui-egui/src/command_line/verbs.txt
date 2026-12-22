@@ -1,0 +1,146 @@
+# The commands of the command line, one a line:
+#   Name, other names | SolidCraft command | inputs, in the order they are typed | options
+#
+# An input or option is `parameter`, `parameter:kind` or `parameter:kind=default`; an input has no
+# default unless one is given here (the last value used becomes it). Kinds:
+#   (none)   a number, expression, name or choice, as the command's own schema says
+#   text     words, spaces and all          a|b|c    one of these choices
+#   point    x,y or x,y,z or a point's name points2  two or more points (points1: one or more)
+#   dir      X, Y, Z or x,y,z               names    names, separated by commas
+#   at       a place in space, x,y,z        sketches the sketches a loft goes through
+#   plane1, plane2 (a plane's name, or the first and second selected face)
+#   edges, faces, face, body, bodies, tools (the bodies after the first), ents (sketch geometry),
+#   selection (everything selected, or bodies by name),
+#   ent1, ent2, ent3 (the first, second, third of it): what is selected in the view, or typed
+# `parameter!value` among the inputs is always sent and never asked for.
+# Every other command goes by its label run together, or by its id.
+
+# Solids
+Box | solid.box | length width height | operation:new|join|cut|intersect corner:point center:point body_name
+Sphere | solid.sphere | radius | operation:new|join|cut|intersect center:point body_name
+Cylinder, Cyl | solid.cylinder | radius height | operation:new|join|cut|intersect base:point axis:X|Y|Z body_name
+Cone | solid.cone | radius height top_radius=0 | operation:new|join|cut|intersect base:point axis:X|Y|Z body_name
+Torus | solid.torus | major minor | operation:new|join|cut|intersect center:point body_name
+Wedge | solid.wedge | length width height top_x_min top_x_max top_z_min top_z_max | operation:new|join|cut|intersect corner:point body_name
+Coil, Helix | solid.coil | diameter pitch revolutions section_size | section:circular|square|triangle operation:new|join|cut|intersect base:point axis:X|Y|Z clockwise body_name
+BoundingSolid | solid.bounding_solid | bodies:bodies | margin body_name
+Extrude | solid.extrude | distance | operation:auto|new|join|cut|intersect direction:positive|negative|symmetric taper sketch profiles body_name
+ExtrudeCut | solid.extrude | through_all!true operation!cut | direction:positive|negative|symmetric taper sketch profiles
+Revolve | solid.revolve | axis angle=360 | operation:auto|new|join|cut|intersect sketch profiles body_name
+Sweep | solid.sweep | sketch path_sketch path:names | operation:new|join|cut|intersect twist orientation:perpendicular|parallel body_name
+Loft | solid.loft | sections:sketches | body_name
+Pipe | solid.pipe | diameter path_sketch path:names | wall operation:new|join|cut|intersect body_name
+Rib | solid.rib | thickness curves:ents | depth sketch direction flip
+Emboss | solid.emboss | depth sketch face:face | mode angle offset_x offset_y
+Hole | solid.hole | diameter position:face | depth:text type:simple|counterbore|countersink cb_diameter:text cb_depth:text cs_diameter:text cs_angle:text
+Thread | solid.thread | face:face | designation length hand:right|left modeled
+
+# Changing solids
+Fillet | solid.fillet | radius edges:edges | tangent_chain type
+Chamfer | solid.chamfer | distance edges:edges | distance2 angle flip tangent_chain
+Shell | solid.shell | thickness faces:faces | direction:inside|outside|both tangent_chain
+Draft | solid.draft | angle neutral faces:faces | pull:dir
+OffsetFace | solid.offset_face | distance faces:faces |
+PressPull, PP | solid.press_pull | distance face:face |
+Dome | solid.dome | height face:face | shape reverse
+ReplaceFace | solid.replace_face | faces:faces target_face:point |
+SplitFace | solid.split_face | plane faces:faces |
+Split | solid.split_body | plane body:body | body_names:names
+Union, BooleanUnion, Join | solid.combine | operation!join target:body tools:tools | keep_tools body_name
+Subtract, BooleanDifference, Difference | solid.combine | operation!cut target:body tools:tools | keep_tools offset body_name
+Intersect, BooleanIntersection | solid.combine | operation!intersect target:body tools:tools | keep_tools body_name
+BoundaryFill | solid.boundary_fill | tools:names cells:points1 | remove_tools operation:new|join|cut|intersect
+Move, M | solid.move | translate:point bodies:bodies | copy
+Copy | solid.move | copy!true translate:point bodies:bodies |
+Rotate | solid.move | angle bodies:bodies | axis:dir origin:point copy
+Scale | solid.scale | factor bodies:bodies | origin:point
+Mirror | solid.mirror | plane bodies:bodies | combine
+Align | solid.align | bodies:bodies from:point to:point | flip angle
+ArrayLinear, Array | solid.pattern.rectangular | dir1:dir count1 spacing1 bodies:bodies | dir2:dir count2 spacing2 join
+ArrayPolar | solid.pattern.circular | count axis:X|Y|Z=Z bodies:bodies | angle join reversed
+ArrayPath | solid.pattern.path | count spacing path_sketch path:names bodies:bodies | flip
+Remove | solid.remove | bodies:bodies |
+RenameBody | body.rename | name:text body:body |
+
+# Work planes, axes and points
+OffsetPlane, Plane | construct.plane.offset | base=XY offset | name:text
+AnglePlane | construct.plane.at_angle | axis angle base=XY | name:text
+MidPlane | construct.plane.midplane | a:plane1 b:plane2 | name:text
+Plane3Point | construct.plane.three_points | a:at b:at c:at | name:text
+Axis2Point | construct.axis.two_points | a:at b:at | name:text
+
+# Sketching
+Sketch | sketch.create | plane=XY | offset flip name:text
+EditSketch | sketch.edit | sketch |
+Finish, FinishSketch | sketch.finish | |
+CancelSketch | sketch.cancel | |
+SolveSketch | sketch.solve | | sketch
+InspectSketch | sketch.inspect | | sketch
+Line, Polyline, L | sketch.line | points:points2 | closed construction
+Centerline | sketch.centerline | curves:ents |
+Point | sketch.point | point:point |
+Arc, ArcCenter | sketch.arc.center_point | center:point start:point sweep | clockwise construction
+Arc3Point | sketch.arc.three_point | start:point end:point through:point | construction
+ArcTangent | sketch.arc.tangent | start:point end:point |
+Circle, C | sketch.circle.center | center:point radius | construction
+Circle2Point | sketch.circle.two_point | p0:point p1:point | construction
+Circle3Point | sketch.circle.three_point | p0:point p1:point p2:point | construction
+Ellipse | sketch.ellipse | center:point major:point minor_radius | construction
+Rectangle, Rect | sketch.rectangle.two_point | p0:point p1:point | construction
+RectangleCenter | sketch.rectangle.center | center:point corner:point | construction
+Rectangle3Point | sketch.rectangle.three_point | p0:point p1:point p2:point | construction
+RectangleRounded | sketch.rectangle.rounded | p0:point p1:point radius | construction
+Polygon | sketch.polygon.inscribed | center:point radius sides=6 | angle
+PolygonAround | sketch.polygon.circumscribed | center:point radius sides=6 | angle
+Slot | sketch.slot.center_to_center | p0:point p1:point width |
+SlotOverall | sketch.slot.overall | p0:point p1:point width |
+Spline, InterpCurve | sketch.spline.fit_point | points:points2 | periodic construction
+ControlSpline, Curve | sketch.spline.control_point | points:points2 | degree periodic construction
+Text | sketch.text | at:point text:text height=5 | angle font:text bold italic
+SketchFillet | sketch.fillet | radius a:ent1 b:ent2 |
+SketchChamfer | sketch.chamfer.equal_distance | distance a:ent1 b:ent2 |
+Trim | sketch.trim | curve:name at:point |
+Extend | sketch.extend | curve:name at:point |
+Offset | sketch.offset | distance curves:ents | flip symmetric construction
+SketchMirror | sketch.mirror | line:name entities:ents |
+SketchMove | sketch.move | translate:point entities:ents | copy
+SketchRotate | sketch.move | angle entities:ents | center:point copy
+SketchScale | sketch.scale | factor entities:ents | base:point
+SketchArrayPolar | sketch.pattern.circular | count center:point entities:ents | angle
+SketchArray | sketch.pattern.rectangular | direction:name count spacing entities:ents | direction2:name count2 spacing2
+SketchDelete | sketch.delete | entities:ents |
+Construction | sketch.construction | curves:ents |
+Dimension, Dim | sketch.dimension | value entities:ents | type driven
+Coincident | sketch.constraint.coincident | a:ent1 b:ent2 |
+Collinear | sketch.constraint.collinear | a:ent1 b:ent2 |
+Concentric | sketch.constraint.concentric | a:ent1 b:ent2 |
+Equal | sketch.constraint.equal | a:ent1 b:ent2 |
+Fix | sketch.constraint.fix | entity:ent1 | fixed
+Horizontal | sketch.constraint.horizontal | line:ent1 |
+Vertical | sketch.constraint.vertical | line:ent1 |
+Midpoint | sketch.constraint.midpoint | a:ent1 b:ent2 |
+Parallel | sketch.constraint.parallel | a:ent1 b:ent2 |
+Perpendicular | sketch.constraint.perpendicular | a:ent1 b:ent2 |
+Symmetric | sketch.constraint.symmetry | a:ent1 b:ent2 line:ent3 |
+Tangent | sketch.constraint.tangent | a:ent1 b:ent2 |
+
+# The design
+SelAll, SelectAll | select.all | |
+SelNone, SelectNone | select.clear | |
+Delete, Del | selection.delete | items:selection |
+Measure | inspect.measure | | bodies:names
+List, What | document.inspect | |
+Faces | model.faces | body:body |
+Edges | model.edges | body:body |
+Parameter, Param | parameters.add | name:text expression | unit:text comment:text
+SetParameter | parameters.change | name:text expression |
+Parameters | parameters.list | | filter:text
+RenameParameter | parameters.rename | name:text new_name:text |
+DeleteParameter | parameters.delete | name:text |
+EditFeature | timeline.edit | feature set |
+InspectFeature | timeline.inspect | feature |
+RenameFeature | timeline.rename | feature name:text |
+Suppress | timeline.suppress | feature | suppressed
+DeleteFeature | timeline.delete | feature |
+RollTo | timeline.roll_to | feature |
+RollToEnd | timeline.roll_to_end | |

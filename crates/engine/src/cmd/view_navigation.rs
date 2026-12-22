@@ -11,6 +11,7 @@ use crate::schema::view_navigation::{
     LayoutMode, LayoutParams, LayoutResult, NavigateParams, NavigateResult, NavigationBarParams, NavigationBarResult, NavigationTool,
     NavigatorParams, NormalToParams, PerspectiveParams, PerspectiveResult, PresetQuality, RenderBrowser, RenderFocus, RenderLive,
     RenderPanelVisibilityParams, RenderPanelVisibilityResult, RenderSelect, RenderStageParams, RenderStageResult, RibbonTabsOnly,
+    CommandLinePanel, CommandLinePanelParams,
     RibbonTabsOnlyParams, StandardViewParams, TabStep, TabStepParams, TimelinePanelParams, TimelinePanelResult, ToolParams, ToolResult,
     ToolbarResetAll, ToolbarResetAllParams, VisualStyle, VisualStyleParams, VisualStyleResult, ZoomTool,
 };
@@ -29,6 +30,7 @@ const BROWSER_CONTRACT: TypedContract<RenderBrowserRequest> = TypedContract::new
 const TAB_STEP_CONTRACT: TypedContract<TabStepParams> = TypedContract::new();
 const STANDARD_VIEW_CONTRACT: TypedContract<StandardViewParams> = TypedContract::new();
 const NORMAL_TO_CONTRACT: TypedContract<NormalToParams> = TypedContract::new();
+const COMMAND_LINE_CONTRACT: TypedContract<CommandLinePanelParams> = TypedContract::new();
 const RIBBON_TABS_ONLY_CONTRACT: TypedContract<RibbonTabsOnlyParams> = TypedContract::new();
 const TOOLBAR_RESET_ALL_CONTRACT: TypedContract<ToolbarResetAllParams> = TypedContract::new();
 const BROWSER_TREE_CONTRACT: TypedContract<BrowserTreeParams> = TypedContract::new();
@@ -146,6 +148,10 @@ CommandSpec::new("view.ribbon_tabs_only", "Ribbon Tabs Only", crate::checked!("v
     .params("on?: bool (omitted: switch) → on?; fold the ribbon to its tab row, a tab click shows its panels over the view (window setting)"),
 CommandSpec::new("view.parts_library", "Parts library", parts_library)
     .icon("folder").noundo().doc_only().params("visible?: bool (omitted: toggle) → visible?; show the parts library card (window setting)"),
+CommandSpec::new("view.command_line", "Command Line", crate::checked!("view.command_line", command_line))
+    .icon("settings_keyboard").key("Ctrl+Shift+L").noundo().doc_only()
+    .contract(&COMMAND_LINE_CONTRACT).output(output_schema_for::<CommandLinePanel>)
+    .params("visible?: bool (omitted: toggle) → visible?; show the Command Line panel, where commands are typed (window setting)"),
 CommandSpec::new("view.toolbar_reset_all", "Reset All Toolbar Tabs", crate::checked!("view.toolbar_reset_all", toolbar_reset_all))
     .icon("restore").noundo().doc_only().contract(&TOOLBAR_RESET_ALL_CONTRACT).output(output_schema_for::<ToolbarResetAll>)
     .params("{} → {}; put the buttons of every toolbar tab back to their defaults (window setting; hidden tabs stay hidden); never asks"),
@@ -457,6 +463,9 @@ fn navigation_bar(_s: &mut Session, p: &Value) -> Result<Value> {
 }
 fn review(_s: &mut Session, p: &Value) -> Result<Value> {
     view_toggle(p, "view.review", "visible")
+}
+fn command_line(_s: &mut Session, p: &Value) -> Result<Value> {
+    view_toggle(p, "view.command_line", "visible")
 }
 fn parts_library(_s: &mut Session, p: &Value) -> Result<Value> {
     view_toggle(p, "view.parts_library", "visible")
@@ -856,6 +865,7 @@ mod tests {
             ("view.ground_shadow", "on"),
             ("view.navigation_bar", "visible"),
             ("view.parts_library", "visible"),
+            ("view.command_line", "visible"),
             ("view.review", "visible"),
         ] {
             assert_eq!(s.execute(id, &json!({})).unwrap(), json!({}));
@@ -881,6 +891,7 @@ mod tests {
             "view.ground_shadow",
             "view.navigation_bar",
             "view.parts_library",
+            "view.command_line",
             "view.review",
         ] {
             for params in [json!(true), json!(1), json!("orbit"), json!([]), json!({"unexpected":true})] {

@@ -939,8 +939,17 @@ pub fn popup_list(
     let chrome = frame.total_margin().sum().x;
     let width = suggestion_width(anchor.width(), t.form_card_width - t.space_16 * 2.0 - t.space_2, content_w + scrollbar, screen.width(), chrome);
     let left = anchor.left().min((screen.right() - width - chrome).max(screen.left())).max(screen.left());
+    // A field at the window's bottom edge has no room under it: its list opens upwards, so it
+    // never covers what is typed.
+    let height = t.control_height * (options.len().min(POPUP_LIST_ROWS) + 2) as f32 + frame.total_margin().sum().y;
+    let above = anchor.bottom() + t.space_2 + height > screen.bottom() && anchor.top() - t.space_2 - height >= screen.top();
+    let (pivot, at) = if above {
+        (egui::Align2::LEFT_BOTTOM, egui::pos2(left, anchor.top() - t.space_2))
+    } else {
+        (egui::Align2::LEFT_TOP, egui::pos2(left, anchor.bottom() + t.space_2))
+    };
     let popup = Container::new(ctx, Surface::Popup).area(id);
-    let area = popup.order(egui::Order::Tooltip).fixed_pos(egui::pos2(left, anchor.bottom() + t.space_2)).show(ctx, |ui| {
+    let area = popup.order(egui::Order::Tooltip).pivot(pivot).fixed_pos(at).show(ctx, |ui| {
         Container::show_backing(ui, frame, |ui| {
             super::scope(ui, |ui| {
                 ui.set_width(width);

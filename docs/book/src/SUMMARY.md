@@ -18,6 +18,7 @@
 - [Import and export](guide/files.md)
 - [Keeping designs on a network share](guide/network-share.md)
 - [Keyboard shortcuts](guide/shortcuts.md)
+- [Command Line](guide/command-line.md)
 - [Updates and privacy](guide/updates.md)
 - [Managing SolidCraft in an organization](guide/managed-deployment.md)
 - [Code signing and privacy](code-signing-policy.md)

@@ -35,6 +35,7 @@ pub(super) enum Product {
     DrawingInspector,
     Timeline2d,
     PartsLibrary,
+    CommandLine,
 }
 impl Product {
     const ALL: &[Self] = &[
@@ -51,6 +52,7 @@ impl Product {
         Self::DrawingInspector,
         Self::Timeline2d,
         Self::PartsLibrary,
+        Self::CommandLine,
     ];
     const NEW_RENDER: [Self; 3] = [Self::RenderLibrary, Self::RenderInspector, Self::RenderShots];
 
@@ -74,6 +76,7 @@ impl Product {
             Self::DrawingInspector => 10,
             Self::Timeline2d => 11,
             Self::PartsLibrary => 12,
+            Self::CommandLine => 13,
         }
     }
     fn visible(self, app: &crate::SolveApp) -> bool {
@@ -91,6 +94,7 @@ impl Product {
             Self::DrawingSheets => crate::drawing_workspace::sheets_visible(app),
             Self::DrawingInspector => crate::drawing_workspace::inspector_visible(app),
             Self::PartsLibrary => app.preferences.library_open,
+            Self::CommandLine => app.preferences.command_line,
         }
     }
     fn set_visible(self, app: &mut crate::SolveApp, open: bool) {
@@ -110,6 +114,7 @@ impl Product {
             Self::DrawingInspector => {}
             Self::Bom if !open => app.bom = None,
             Self::PartsLibrary => app.preferences.library_open = open,
+            Self::CommandLine => app.preferences.command_line = open,
             Self::Bom | Self::SketchOptions => {}
         }
     }
@@ -129,6 +134,7 @@ impl Product {
             Self::DrawingInspector => "drawing-inspector",
             Self::Timeline2d => "timeline-2d",
             Self::PartsLibrary => "parts-library",
+            Self::CommandLine => "command-line",
         }
     }
     fn kind(self) -> &'static str {
@@ -146,6 +152,7 @@ impl Product {
             Self::DrawingInspector => "solidcraft.drawing_inspector",
             Self::Timeline2d => "solidcraft.timeline_2d",
             Self::PartsLibrary => "solidcraft.parts_library",
+            Self::CommandLine => "solidcraft.command_line",
         }
     }
     fn title_key(self) -> &'static str {
@@ -162,6 +169,7 @@ impl Product {
             Self::DrawingSheets => "ui.drawing_sheets.title",
             Self::DrawingInspector => "ui.drawing_sheets.settings",
             Self::PartsLibrary => "parts_library.title",
+            Self::CommandLine => crate::command_line::TITLE_KEY,
         }
     }
     fn icon(self) -> &'static str {
@@ -171,6 +179,7 @@ impl Product {
             Self::DrawingSheets => "ws_drawing",
             Self::DrawingInspector => "settings",
             Self::PartsLibrary => "folder",
+            Self::CommandLine => "settings_keyboard",
             _ => "list",
         }
     }
@@ -200,6 +209,7 @@ impl Product {
             }
             Self::DrawingInspector => crate::drawing_workspace::inspector_visible(app),
             Self::PartsLibrary => !render && !crate::render_ui::focused(app),
+            Self::CommandLine => crate::command_line::available(app),
         }
     }
     fn default_zone(self, placement: &crate::prefs::Prefs) -> Zone {
@@ -207,7 +217,7 @@ impl Product {
             Self::History if !placement.timeline_left => Zone::Bottom,
             Self::Assistant if placement.agent_chat_side == "right" => Zone::Right,
             Self::RenderBrowser | Self::RenderLibrary if placement.render_browser_side == "right" => Zone::Right,
-            Self::RenderShots | Self::Timeline2d => Zone::Bottom,
+            Self::RenderShots | Self::Timeline2d | Self::CommandLine => Zone::Bottom,
             Self::RenderInspector if placement.render_inspector_side != "left" => Zone::Right,
             Self::SketchOptions | Self::Bom => Zone::Right,
             Self::DrawingInspector if placement.drawing_panel_side != "left" => Zone::Right,
@@ -268,7 +278,7 @@ impl Product {
                 ("choose-folder", "parts_library.choose_another", "folder"),
                 ("design-folder", "parts_library.design_folder", "open"),
             ],
-            Self::RenderShots | Self::SketchOptions | Self::Bom | Self::DrawingInspector => Vec::new(),
+            Self::RenderShots | Self::SketchOptions | Self::Bom | Self::DrawingInspector | Self::CommandLine => Vec::new(),
         };
         entries.into_iter().map(|(id, key, icon)| HeaderActionSpec { id: ControlId(id.into()), label_key: key.into(), icon: icon.into() }).collect()
     }
@@ -445,7 +455,7 @@ impl Product {
                     })
                     .collect()
             }
-            Self::RenderShots | Self::SketchOptions | Self::Bom | Self::DrawingInspector => Vec::new(),
+            Self::RenderShots | Self::SketchOptions | Self::Bom | Self::DrawingInspector | Self::CommandLine => Vec::new(),
         };
         presentation
     }
@@ -765,7 +775,7 @@ pub(crate) fn drain_production_actions(app: &mut crate::SolveApp) -> PanelResult
             }
             Product::Browser => crate::browser::menu_action(app, &action.action.0).map_err(|reason| error(Rule::Availability, reason))?,
             Product::PartsLibrary => crate::parts_library::header_action(app, &action.action.0),
-            Product::RenderShots | Product::SketchOptions | Product::Bom | Product::DrawingInspector => {}
+            Product::RenderShots | Product::SketchOptions | Product::Bom | Product::DrawingInspector | Product::CommandLine => {}
         }
     }
     Ok(())
@@ -1019,7 +1029,7 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
         let instance = layout.instance(&id).ok();
         if instance.is_none()
             && (Product::NEW_RENDER.contains(&product)
-                || matches!(product, Product::DrawingSheets | Product::DrawingInspector | Product::Timeline2d | Product::PartsLibrary))
+                || matches!(product, Product::DrawingSheets | Product::DrawingInspector | Product::Timeline2d | Product::PartsLibrary | Product::CommandLine))
             && visible
             && product.available(app)
             && adding.is_none()
@@ -1072,7 +1082,19 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
             } else {
                 Destination::NewSection { section, index: layout.sections.len(), location: SectionLocation::Dock { zone }, size }
             };
+            // The Command Line shares the bottom row with the History, half each.
+            let history = (product == Product::CommandLine)
+                .then(|| layout.sections.iter().find(|section| section.location.zone() == Zone::Bottom))
+                .flatten()
+                .map(|history| (history.id.clone(), history.size));
+            let beside = if let (Some((first, first_size)), Destination::NewSection { section, size: second_size, .. }) = (history, &destination) {
+                let half = |size: Size| Size { width: (first_size.width + second_size.width) / 2.0, ..size };
+                Some(Mutation::ResizePair { first, second: section.clone(), first_size: half(first_size), second_size: half(*second_size) })
+            } else {
+                None
+            };
             mutations.push(Mutation::Open { kind, instance: id, destination: Some(destination) });
+            mutations.extend(beside);
             adding = Some(product);
         } else if let Some(instance) = instance {
             let reveal =
@@ -1380,7 +1402,8 @@ fn registry() -> PanelResult<PanelRegistry> {
         let mut allowed_zones = [Zone::Left, Zone::Right, Zone::Floating].into_iter().collect::<std::collections::BTreeSet<_>>();
         let shots = product == Product::RenderShots;
         let two_d = product == Product::Timeline2d;
-        if history || shots || two_d {
+        let command = product == Product::CommandLine;
+        if history || shots || two_d || command {
             allowed_zones.insert(Zone::Bottom);
         }
         if two_d {
@@ -1394,7 +1417,7 @@ fn registry() -> PanelResult<PanelRegistry> {
             icon: product.icon().into(),
             allowed_zones,
             default_zone: match product {
-                Product::History | Product::RenderShots | Product::Timeline2d => Zone::Bottom,
+                Product::History | Product::RenderShots | Product::Timeline2d | Product::CommandLine => Zone::Bottom,
                 Product::RenderInspector | Product::SketchOptions | Product::Bom | Product::DrawingInspector => Zone::Right,
                 _ => Zone::Left,
             },
@@ -1416,7 +1439,7 @@ fn registry() -> PanelResult<PanelRegistry> {
                 width: if product == Product::PartsLibrary { crate::parts_library::CARD_WIDTH } else { crate::prefs::DEFAULT_BROWSER_WIDTH },
                 height: if two_d {
                     DOCK_TOTAL_HEIGHT + chrome_2d
-                } else if history || shots {
+                } else if history || shots || command {
                     bottom_height
                 } else {
                     320.0
@@ -1428,7 +1451,7 @@ fn registry() -> PanelResult<PanelRegistry> {
             // The 2D Timeline needs the full width and its own height; a tab beside the Browser cramps it.
             features: PanelFeatures {
                 popout: !library,
-                hot_closable: assistant || bom || library || product == Product::DrawingInspector,
+                hot_closable: assistant || bom || library || command || product == Product::DrawingInspector,
                 closable: !sketch,
                 tabbable: !two_d,
                 collapse_keeps_bottom: two_d,
@@ -1979,6 +2002,7 @@ impl FramePanelContent for ProductionFrame<'_> {
             Product::SketchOptions => crate::sketch_palette::shared_body(self.app, ui),
             Product::Bom => crate::bom_panel::shared_content(self.app, ui),
             Product::PartsLibrary => crate::parts_library::shared_content(self.app, ui),
+            Product::CommandLine => crate::command_line::shared_content(self.app, ui, slot == ContentSlot::Inline),
             Product::RenderLibrary => crate::render_workspace::library::shared_library(self.app, ui),
             Product::RenderInspector => crate::render_workspace::inspector_panel::shared_body(self.app, ui),
             Product::RenderShots => crate::render_workspace::shots::shared_shots(self.app, ui, context.flow, slot == ContentSlot::Inline),
