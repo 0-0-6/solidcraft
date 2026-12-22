@@ -24,6 +24,8 @@ use language::{Ask, Catalogue, Entry, Host, Info, Job, Outcome, Prompt, Say, Sta
 pub(crate) const TITLE_KEY: &str = "ui.command_line.command";
 /// The part of a one-row panel that what was entered before may take.
 const PROMPT_SHARE: f32 = 0.4;
+/// How long after a command the field takes the keyboard back.
+const REGAIN_FRAMES: u64 = 8;
 /// The part of the field that its note may take.
 const NOTE_SHARE: f32 = 0.6;
 
@@ -36,6 +38,9 @@ pub struct CommandLine {
     running: Option<Running>,
     /// The field takes the keyboard when it is next drawn.
     focus: bool,
+    /// The last frame in which the field takes the keyboard back: a command that changes the
+    /// workspace, such as Finish, drops it.
+    regain: u64,
     /// Put the caret at the end: the line was changed for the user.
     to_end: bool,
     /// The suggestion an arrow key chose.
@@ -124,7 +129,9 @@ pub(crate) fn typing(app: &SolveApp, ctx: &egui::Context) -> bool {
 
 /// Takes a finished run's reply, and the field's own keys before shortcuts, focus changes and text editors see them.
 pub(crate) fn begin_frame(app: &mut SolveApp, ctx: &egui::Context) {
-    poll(app);
+    if poll(app) {
+        app.command_line.regain = ctx.cumulative_frame_nr().saturating_add(REGAIN_FRAMES);
+    }
     let panel = &mut app.command_line;
     if panel.running.is_some() {
         ctx.request_repaint();
@@ -146,14 +153,14 @@ pub(crate) fn begin_frame(app: &mut SolveApp, ctx: &egui::Context) {
 }
 
 /// Takes a finished run's reply, whether the panel shows or not.
-fn poll(app: &mut SolveApp) {
-    let Some(running) = &app.command_line.running else { return };
+fn poll(app: &mut SolveApp) -> bool {
+    let Some(running) = &app.command_line.running else { return false };
     let reply = match running.reply.try_recv() {
         Ok(reply) => reply,
-        Err(TryRecvError::Empty) => return,
+        Err(TryRecvError::Empty) => return false,
         Err(TryRecvError::Disconnected) => json!({"ok": false, "error": tr!("ui.plugin_no_result")}),
     };
-    let Some(running) = app.command_line.running.take() else { return };
+    let Some(running) = app.command_line.running.take() else { return false };
     let result = if reply["ok"] == true { Ok(&reply["result"]) } else { Err(reply["error"].as_str().unwrap_or_default().to_string()) };
     let failed = result.is_err();
     let again = app.command_line.state.finished(running.job, result);
@@ -166,6 +173,7 @@ fn poll(app: &mut SolveApp) {
         app.command_line.to_end = true;
         app.command_line.dismissed = true;
     }
+    true
 }
 
 fn run(app: &mut SolveApp, panel: &mut CommandLine, job: Job) {
@@ -355,7 +363,12 @@ impl CommandLine {
                 self.state.wrong = false;
             }
         }
-        if self.focus || accepted.is_some() {
+        // Not after a click elsewhere, nor from a box that has it now.
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            self.regain = 0;
+        }
+        let dropped = ctx.cumulative_frame_nr() <= self.regain && ctx.memory(|m| m.focused().is_none());
+        if self.focus || dropped || accepted.is_some() {
             self.focus = false;
             response.request_focus();
         }

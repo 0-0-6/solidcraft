@@ -1279,7 +1279,12 @@ pub fn for_tool(verb: &Verb, placed: &[(Option<String>, [f64; 2])], unit: &str, 
     let unit = millimetres(unit);
     let shown = |at: &[f64; 2]| at.iter().map(|v| (v / unit).to_string()).collect::<Vec<_>>();
     if words.iter().any(|w| !w.contains(',')) {
-        let given = placed.iter().map(|(name, at)| name.clone().unwrap_or_else(|| shown(at).join(",")));
+        let given = placed.iter().map(|(name, at)| match name {
+            // A place on a curve or a crossing holds commas of its own.
+            Some(name) if name.contains(',') => format!("\"{name}\""),
+            Some(name) => name.clone(),
+            None => shown(at).join(","),
+        });
         let all: Vec<String> = [verb.name.clone()].into_iter().chain(given).chain(words).collect();
         return Ok(ToolLine::Finish(all.join(" ")));
     }

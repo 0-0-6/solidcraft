@@ -266,6 +266,12 @@ fn a_line_for_a_drawing_tool_is_points_or_what_finishes_it() {
     assert_eq!(read(&placed, "@1,0"), Ok(ToolLine::Points(vec![[50.8, 50.8]])));
     assert_eq!(read(&placed, "5"), Ok(ToolLine::Finish("Circle 1,2 5".into())));
     assert_eq!(read(&[(Some("p3".into()), [0.0, 0.0])], "5"), Ok(ToolLine::Finish("Circle p3 5".into())));
+    // A centre clicked on a line is held there.
+    let on = "on:l1:18.5,0";
+    let Ok(ToolLine::Finish(line)) = read(&[(Some(on.into()), [18.5, 0.0])], "5") else { panic!("a line") };
+    let mut whole = Typist::new();
+    whole.enter(&line);
+    assert_eq!(whole.args()["center"], json!(on));
     assert_eq!(read(&placed, "Box 1 2 3"), Ok(ToolLine::Other));
     assert_eq!(read(&placed, "1,2,3"), Err(Say::NotAPoint("1,2,3".into())));
     assert_eq!((tool_ask(circle, 0), tool_ask(circle, 1)), (input("Center", "x,y", None), input("Radius", "", None)));
@@ -452,4 +458,9 @@ fn typed_points_go_to_the_drawing_tool() {
     assert!(h.app.tool.as_ref().is_some_and(|t| t.pts.is_empty()), "ready for the next one");
     keys(&mut h, &["Escape"]);
     assert!(h.app.tool.is_none());
+    // Finish leaves the sketch's workspace, and typing goes on.
+    enter(&mut h, "Finish");
+    h.frames(6);
+    enter(&mut h, "Box 1 2 3");
+    assert_eq!(bodies(&h), 2);
 }

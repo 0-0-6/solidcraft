@@ -2479,7 +2479,8 @@ pub fn shell_field_reserving(ui: &mut Ui, id: egui::Id, value: &mut String, hint
 
 /// A [`shell_search_field`] with a short note at its right end (what it waits for, or, when the
 /// flag is set, what is wrong) and, with `clear`, a button that takes the line back. Returns the
-/// field's response and the button's. The note is cut to `most` of the field's width.
+/// field's response and the button's. The note is cut to `most` of the field's width, and to what
+/// the typed text leaves.
 /// Tokens: shell_search_field tokens, font_small, text_dim, error, space_8.
 pub fn shell_field_noted(
     ui: &mut Ui,
@@ -2491,13 +2492,16 @@ pub fn shell_field_noted(
     clear: Option<&str>,
 ) -> (Response, Option<Response>) {
     let t = Tokens::get();
-    let note = note.map(|(text, wrong)| {
+    let button = if clear.is_some() { row_height() } else { 0.0 };
+    // The note gives way to what is typed, and goes when there is no room worth using.
+    let typed = ui.ctx().fonts_mut(|fonts| fonts.layout_no_wrap(value.clone(), egui::FontId::monospace(t.font_label), t.text)).size().x;
+    let room = (ui.available_width() - button - typed - t.space_24 * 2.0).min(ui.available_width() * most);
+    let note = note.filter(|_| room >= t.control_height).map(|(text, wrong)| {
         let ink = if wrong { t.error } else { t.text_dim };
         let mut job = egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(t.font_small), ink);
-        job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width() * most);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
         ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))
     });
-    let button = if clear.is_some() { row_height() } else { 0.0 };
     let reserve = button + note.as_ref().map_or(0.0, |note| note.size().x + t.space_16);
     let response = shell_field_reserving(ui, id, value, hint, reserve);
     let room = egui::Rect::from_min_max(egui::pos2(response.rect.right() - button, response.rect.top()), response.rect.max);
