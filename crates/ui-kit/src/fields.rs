@@ -2371,6 +2371,12 @@ pub fn search_field(ui: &mut Ui, id: egui::Id, value: &mut String, hint: &str) -
 
 /// Search on application chrome uses the shell palette, including custom themes.
 pub fn shell_search_field(ui: &mut Ui, id: egui::Id, value: &mut String, hint: &str) -> Response {
+    shell_field_reserving(ui, id, value, hint, 0.0)
+}
+
+/// [`shell_search_field`] keeping `reserve` points free at its right end, for what its owner
+/// draws inside it. Tokens: `same as shell_search_field`.
+pub fn shell_field_reserving(ui: &mut Ui, id: egui::Id, value: &mut String, hint: &str, reserve: f32) -> Response {
     let t = Tokens::get();
     ui.scope(|ui| {
         let visuals = ui.visuals_mut();
@@ -2380,7 +2386,7 @@ pub fn shell_search_field(ui: &mut Ui, id: egui::Id, value: &mut String, hint: &
         for state in [&mut visuals.widgets.inactive, &mut visuals.widgets.hovered, &mut visuals.widgets.active] {
             state.bg_stroke = egui::Stroke::new(1.0, t.border);
         }
-        cell_editor_frame(ui, id, value, hint, false, usize::MAX, EditorSurface::Shell, 0.0)
+        cell_editor_frame(ui, id, value, hint, false, usize::MAX, EditorSurface::Shell, reserve)
     })
     .inner
 }

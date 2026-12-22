@@ -239,17 +239,14 @@ fn a_command_outside_the_table_opens_its_dialog_or_takes_what_it_requires() {
 }
 
 #[test]
-fn a_wrong_line_stays_whole_and_a_failed_command_stays_to_be_put_right() {
+fn a_wrong_line_stays_whole_and_a_failed_command_gives_its_line_back() {
     let mut t = Typist::new();
     assert_eq!(t.enter("box 1 2 nope=3"), Outcome::Kept);
     assert!(!t.state.busy());
     assert_eq!((t.enter("arra 1"), t.enter("nonsense")), (Outcome::Kept, Outcome::Kept));
     let Outcome::Run(job) = t.state.submit(&mut t.host, &t.names, "box 1 2 0") else { panic!("it runs") };
-    t.state.finished(job, Err("the kernel refused".into()));
-    assert!(t.state.busy());
-    t.enter("h=4");
-    t.enter("");
-    assert_eq!(t.args(), json!({"length": "1", "width": "2", "height": "4"}));
+    let again = t.state.finished(job, Err("the kernel refused".into()));
+    assert_eq!((again.as_deref(), t.state.busy()), (Some("Box 1 2 0"), false));
 }
 
 #[test]
@@ -386,4 +383,10 @@ fn a_refused_command_says_so_in_the_panel() {
     assert_eq!(bodies(&h), 0);
     let Some(Entry::Problem(Say::App(reason))) = h.app.command_line.state.log.last() else { panic!("a reason") };
     assert!(reason.contains("positive size"), "{reason}");
+    assert_eq!(h.app.command_line.line, "Box 0 0 0", "to be put right");
+    // The button does what Escape does, for a keyboard on the screen.
+    h.step(&json!({"click": {"handle": "command_line:clear"}})).unwrap();
+    h.frames(2);
+    assert_eq!(h.app.command_line.line, "");
+    assert!(crate::scenario::rect_of("command_line:clear").is_none(), "nothing left to take back");
 }

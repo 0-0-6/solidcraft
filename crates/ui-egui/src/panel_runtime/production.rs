@@ -1087,9 +1087,18 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
             };
             // The Command Line shares the bottom row with the History, half each.
             let history = (product == Product::CommandLine)
-                .then(|| layout.sections.iter().find(|section| section.location.zone() == Zone::Bottom))
+                .then(|| layout.containing(&InstanceId(Product::History.id().into())).ok())
                 .flatten()
+                .filter(|history| history.location.zone() == Zone::Bottom && !history.collapsed)
                 .map(|history| (history.id.clone(), history.size));
+            // Next to it: the pages' other bottom panels keep their places after both.
+            let destination = match destination {
+                Destination::NewSection { section, location, size, .. } if history.is_some() => {
+                    let index = layout.sections.iter().position(|s| history.as_ref().is_some_and(|(id, _)| s.id == *id)).map_or(0, |at| at + 1);
+                    Destination::NewSection { section, index, location, size }
+                }
+                other => other,
+            };
             let beside = if let (Some((first, first_size)), Destination::NewSection { section, size: second_size, .. }) = (history, &destination) {
                 let half = |size: Size| Size { width: (first_size.width + second_size.width) / 2.0, ..size };
                 Some(Mutation::ResizePair { first, second: section.clone(), first_size: half(first_size), second_size: half(*second_size) })

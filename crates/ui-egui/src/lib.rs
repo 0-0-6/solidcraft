@@ -5751,10 +5751,11 @@ impl SolveApp {
         self.issue_screenshots(ctx);
         if fresh_input && self.issue_report.draft.is_none() && self.file_picker.is_none() && !self.toolbar_custom.app_bar_customizing {
             // Completion owns its keys before either CAD shortcuts or text editors see them.
+            // Before the panels reserve Escape: in the Command Line it is the line's.
+            command_line::begin_frame(self, ctx);
             panel_runtime::reserve_host_input(self, ctx);
             if !keymap::capturing(self) {
                 expression_complete::begin_frame(ctx);
-                command_line::begin_frame(self, ctx);
             }
             agent_chat::toggle_shortcut(self, ctx);
             // A digit for a construction line's Length box is not a shortcut (#10258).
@@ -5814,10 +5815,11 @@ impl SolveApp {
         self.step_view_animation(ctx);
         ui_kit::install_keyboard_focus(ctx);
         if fresh_input && self.issue_report.draft.is_none() && self.file_picker.is_none() {
+            // Before the panels reserve Escape: in the Command Line it is the line's.
+            command_line::begin_frame(self, ctx);
             panel_runtime::reserve_host_input(self, ctx);
             if !keymap::capturing(self) {
                 expression_complete::begin_frame(ctx);
-                command_line::begin_frame(self, ctx);
             }
             if !self.preferences.workspace_follows_view || workspace::focused_sketch(self).is_some() {
                 sketch_construction::claim_typed_length(self, ctx);

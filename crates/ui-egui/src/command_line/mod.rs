@@ -21,9 +21,10 @@ use crate::SolveApp;
 use crate::ui_kit;
 use language::{Ask, Catalogue, Entry, Host, Info, Job, Outcome, Prompt, Say, State};
 
-pub(crate) const TITLE_KEY: &str = "cmd.view_command_line";
-/// The part of a one-row panel the prompt may take.
-const PROMPT_SHARE: f32 = 0.5;
+pub(crate) const TITLE_KEY: &str = "ui.command_line.command";
+/// The part of a one-row panel that what was entered before may take, and the part of the field
+/// that the prompt may.
+const PROMPT_SHARE: f32 = 0.4;
 
 #[derive(Default)]
 pub struct CommandLine {
@@ -105,8 +106,14 @@ pub(crate) fn begin_frame(app: &mut SolveApp, ctx: &egui::Context) {
         ctx.request_repaint();
     }
     panel.key = None;
-    if !panel.field.is_some_and(|id| ctx.memory(|m| m.has_focus(id))) || ui_kit::Menu::any_open(ctx) {
+    let Some(id) = panel.field else { return };
+    // egui drops the focus on Escape before this hook: the key is still the field's.
+    let blurred = ctx.input(|i| i.key_pressed(Key::Escape)) && ctx.memory(|m| m.focused().is_none() && m.had_focus_last_frame(id));
+    if !(blurred || ctx.memory(|m| m.has_focus(id))) || ui_kit::Menu::any_open(ctx) {
         return;
+    }
+    if blurred {
+        ctx.memory_mut(|m| m.request_focus(id));
     }
     panel.key = [Key::ArrowUp, Key::ArrowDown, Key::Tab, Key::Escape].into_iter().find(|key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, *key)));
     if let Some(taken) = panel.key {
@@ -124,7 +131,17 @@ fn poll(app: &mut SolveApp) {
     };
     let Some(running) = app.command_line.running.take() else { return };
     let result = if reply["ok"] == true { Ok(&reply["result"]) } else { Err(reply["error"].as_str().unwrap_or_default().to_string()) };
-    app.command_line.state.finished(running.job, result);
+    let failed = result.is_err();
+    let again = app.command_line.state.finished(running.job, result);
+    if failed {
+        // The panel says it, beside the line that is to be put right.
+        app.status = None;
+    }
+    if let Some(line) = again.filter(|_| app.command_line.line.is_empty()) {
+        app.command_line.line = line;
+        app.command_line.to_end = true;
+        app.command_line.dismissed = true;
+    }
 }
 
 fn run(app: &mut SolveApp, panel: &mut CommandLine, job: Job) {
@@ -158,20 +175,25 @@ impl CommandLine {
         if one_row {
             return ui
                 .with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    let most = ui.available_width() * PROMPT_SHARE;
-                    ui.scope(|ui| {
-                        ui.set_max_width(most);
-                        self.prompt_text(ui, &prompt);
-                    });
-                    self.field(app, ui, &prompt)
+                    if !prompt.entered.is_empty() {
+                        let most = ui.available_width() * PROMPT_SHARE;
+                        ui.scope(|ui| {
+                            ui.set_max_width(most);
+                            entered(ui, &prompt.entered);
+                        });
+                    }
+                    self.field(app, ui, &prompt, true)
                 })
                 .inner;
         }
-        let controls = 2.0 * ui_kit::row_height() + 3.0 * t.space_4 + if prompt.options.is_empty() { 0.0 } else { ui_kit::row_height() + t.space_4 };
-        self.transcript(ui, (ui.available_height() - controls).max(ui_kit::row_height()));
-        self.prompt_text(ui, &prompt);
+        let row = ui_kit::row_height() + t.space_8;
+        let under = [true, !prompt.entered.is_empty(), !prompt.options.is_empty()].into_iter().filter(|shown| *shown).count();
+        self.transcript(ui, (ui.available_height() - row * under as f32).max(ui_kit::row_height()));
+        if !prompt.entered.is_empty() {
+            entered(ui, &prompt.entered);
+        }
         self.options(ui, &prompt);
-        self.field(app, ui, &prompt)
+        self.field(app, ui, &prompt, false)
     }
 
     /// What was entered and what came of it, the newest at the bottom. A click brings a line back.
@@ -209,29 +231,20 @@ impl CommandLine {
         }
     }
 
-    /// `Box 40 › Width <20>`, or what is wrong with the line.
-    fn prompt_text(&self, ui: &mut egui::Ui, prompt: &Prompt) {
-        let t = Tokens::get();
+    /// What the field shows at its right end: the next input, or what is wrong.
+    fn note(&self, prompt: &Prompt, one_row: bool) -> Option<(String, bool)> {
+        if let Some(running) = &self.running {
+            return Some((tr!("ui.command_line.running", command = &running.job.line), false));
+        }
+        // Taller, the transcript above says what went wrong.
         let failed = match self.state.log.last() {
-            Some(Entry::Problem(say)) if self.line.is_empty() || !self.state.busy() && prompt.entered.is_empty() => Some(say),
+            Some(Entry::Problem(say)) if one_row && self.recalled.is_none() && (self.line.is_empty() || self.dismissed) => Some(say),
             _ => None,
         };
-        let mut text = egui::text::LayoutJob::default();
-        let small = |color| egui::TextFormat::simple(egui::FontId::monospace(t.font_small), color);
-        if let Some(running) = &self.running {
-            text.append(&tr!("ui.command_line.running", command = &running.job.line), 0.0, small(t.text_dim));
-        } else if let Some(say) = prompt.problem.as_ref().filter(|_| !self.line.is_empty()).or(failed) {
-            text.append(&words(say), 0.0, egui::TextFormat::simple(egui::FontId::proportional(t.font_label), t.error));
-        } else {
-            if !prompt.entered.is_empty() {
-                text.append(&prompt.entered, 0.0, small(t.text_dim));
-                text.append("›", t.space_8, small(t.text_dim));
-            }
-            let gap = if prompt.entered.is_empty() { 0.0 } else { t.space_8 };
-            text.append(&ask_words(&prompt.ask), gap, egui::TextFormat::simple(egui::FontId::proportional(t.font_label), t.text));
+        if let Some(say) = failed.or(prompt.problem.as_ref()) {
+            return Some((words(say), true));
         }
-        let response = ui.add(egui::Label::new(text).truncate());
-        crate::scenario::publish_rect("command_line:prompt", response.rect);
+        (!self.line.is_empty() && prompt.ask != Ask::Command).then(|| (ask_words(&prompt.ask), false))
     }
 
     /// The options and their values: a click starts one in the field.
@@ -265,7 +278,7 @@ impl CommandLine {
         self.dismissed = false;
     }
 
-    fn field(&mut self, app: &mut SolveApp, ui: &mut egui::Ui, prompt: &Prompt) -> Option<String> {
+    fn field(&mut self, app: &mut SolveApp, ui: &mut egui::Ui, prompt: &Prompt, one_row: bool) -> Option<String> {
         let ctx = ui.ctx().clone();
         let id = ui.scope_id().with("command_line_field");
         self.field = Some(id);
@@ -287,9 +300,35 @@ impl CommandLine {
             Some(key @ (Key::ArrowUp | Key::ArrowDown)) => self.recall(key == Key::ArrowUp),
             _ => {}
         }
-        let hint = tr!("ui.command_line.hint");
-        let response = ui_kit::shell_search_field(ui, id, &mut self.line, hint);
+        let hint = if self.state.busy() { ask_words(&prompt.ask) } else { tr!("ui.command_line.hint").to_string() };
+        let t = Tokens::get();
+        let note = self.note(prompt, one_row).map(|(text, wrong)| {
+            let mut job =
+                egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(t.font_small), if wrong { t.error } else { t.text_dim });
+            job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width() * PROMPT_SHARE * 1.5);
+            ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))
+        });
+        // A keyboard on the screen has no Escape: a button does the same while there is something
+        // to take back.
+        let button = if self.line.is_empty() && !self.state.busy() { 0.0 } else { ui_kit::row_height() };
+        let reserve = button + note.as_ref().map_or(0.0, |note| note.size().x + t.space_16);
+        let response = ui_kit::shell_field_reserving(ui, id, &mut self.line, &hint, reserve);
         crate::scenario::publish_rect("command_line:field", response.rect);
+        if let Some(note) = note {
+            let at = egui::pos2(response.rect.right() - button - t.space_8 - note.size().x, response.rect.center().y - note.size().y / 2.0);
+            ui.painter().galley(at, note, t.text_dim);
+        }
+        if button > 0.0 {
+            let rect = egui::Rect::from_min_max(egui::pos2(response.rect.right() - button, response.rect.top()), response.rect.max);
+            let clear = ui_kit::icon_button_at(ui, rect, "close", tr!("ui.command_line.clear"));
+            crate::scenario::publish_rect("command_line:clear", clear.rect);
+            if clear.clicked() {
+                self.line.clear();
+                self.state.cancel();
+                self.focus = true;
+                self.recalled = None;
+            }
+        }
         if self.focus || accepted.is_some() {
             self.focus = false;
             response.request_focus();
@@ -321,7 +360,6 @@ impl CommandLine {
                 start = self.enter(app);
             }
         } else if open {
-            let t = Tokens::get();
             let rows: Vec<_> = prompt
                 .rows
                 .iter()
@@ -427,6 +465,14 @@ impl CommandLine {
         self.to_end = true;
         self.dismissed = true;
     }
+}
+
+/// What was entered before the line that is typed.
+fn entered(ui: &mut egui::Ui, line: &str) {
+    let t = Tokens::get();
+    let text = RichText::new(line).monospace().size(t.font_small).color(t.text_dim);
+    let response = ui.add(egui::Label::new(text).truncate());
+    crate::scenario::publish_rect("command_line:entered", response.rect);
 }
 
 fn ask_words(ask: &Ask) -> String {

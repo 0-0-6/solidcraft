@@ -867,7 +867,7 @@ pub struct Shown {
 /// What the window shows for the line as it is typed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prompt {
-    /// The command so far, as a line; empty while none is named.
+    /// What was entered before this line, as a line; empty while no command is being filled in.
     pub entered: String,
     pub ask: Ask,
     pub options: Vec<Shown>,
@@ -1045,8 +1045,9 @@ impl State {
         })
     }
 
-    /// What came of a run. A failure leaves the command as it was, so a value can be put right.
-    pub fn finished(&mut self, job: Job, reply: Result<&Value, String>) {
+    /// What came of a run. After a failure, the line to put right.
+    pub fn finished(&mut self, job: Job, reply: Result<&Value, String>) -> Option<String> {
+        self.cancel();
         match reply {
             Ok(reply) => {
                 if !job.used.is_empty() {
@@ -1054,9 +1055,12 @@ impl State {
                 }
                 self.note(Entry::Ran { line: job.line.clone(), result: brief(reply) });
                 self.last = Some(job.line);
-                self.cancel();
+                None
             }
-            Err(reason) => self.say(Say::App(format!("{}: {reason}", job.name))),
+            Err(reason) => {
+                self.say(Say::App(format!("{}: {reason}", job.name)));
+                Some(job.line)
+            }
         }
     }
 
@@ -1203,7 +1207,14 @@ impl State {
         };
         let rows = if whole_text { Vec::new() } else { now.rows(&active, word) };
         // A choice that is being typed is what Enter takes, like a name.
-        Prompt { entered: now.echo(&active), ask, options: shown.collect(), problem, armed: false, rows }
+        Prompt {
+            entered: self.active.as_ref().map(|active| self.echo(active)).unwrap_or_default(),
+            ask,
+            options: shown.collect(),
+            problem,
+            armed: false,
+            rows,
+        }
     }
 
     /// The options that fit the word, or the choices of the option before its `=`.
