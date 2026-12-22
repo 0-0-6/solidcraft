@@ -2,5 +2,5 @@
   "entry": "exec",
   "description": "Bare values go to length, width, height in that order, and name=value sets an option.",
   "params": {"line": "box 40 20 5 body_name=Plate"},
-  "expect": {"reply": {"result": {"args": {"length": 40, "width": 20, "height": 5, "body_name": "Plate"}}}, "model": {"body_count": 1}}
+  "expect": {"reply": {"result": {"args": {"length": "40", "width": "20", "height": "5", "body_name": "Plate"}}}, "model": {"body_count": 1}}
 }

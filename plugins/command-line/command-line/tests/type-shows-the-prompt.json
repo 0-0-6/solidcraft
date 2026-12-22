@@ -1,0 +1,23 @@
+{
+  "entry": "type",
+  "description": "The prompt shows the next input and the options as a command is typed.",
+  "params": {
+    "panel": "cli",
+    "event": "change",
+    "path": "/cli/line",
+    "row": null,
+    "value": {
+      "text": "box 40 "
+    }
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "prompt": "Box 40 › Width  ( Operation=new  Corner  Center  BodyName ):"
+      }
+    },
+    "model": {
+      "body_count": 0
+    }
+  }
+}

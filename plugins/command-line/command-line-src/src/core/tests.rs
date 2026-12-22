@@ -1,213 +1,360 @@
 use super::*;
 
-/// The app, for tests: a few schemas, and a record of what was run.
+/// The app, for tests: a few schemas, a selection, and a record of what was run.
 #[derive(Default)]
 struct Fake {
     ran: Vec<(String, Value)>,
+    selected: Vec<Value>,
+    units: &'static str,
     fail: bool,
+}
+
+fn length() -> Value {
+    json!({"anyOf": [{"type": "number"}, {"type": "string"}]})
+}
+
+/// A point whose coordinates may be expressions.
+fn place() -> Value {
+    json!({"anyOf": [{"type": "array", "items": length()}, {"type": "string"}]})
+}
+
+fn schema(properties: Value) -> Result<Value, String> {
+    Ok(json!({"label": "", "params": "", "input": {"type": "object", "properties": properties}}))
 }
 
 impl Host for Fake {
     fn describe(&mut self, command: &str) -> Result<Value, String> {
-        Ok(match command {
-            "solid.box" => json!({"label": "Box", "params": "", "input": {"type": "object",
+        match command {
+            "solid.box" => Ok(json!({"label": "Box", "params": "", "input": {"type": "object",
                 "required": ["length", "width", "height"],
                 "properties": {
                     "centered": {"type": "boolean", "default": false},
-                    "corner": {"type": "array", "description": "The minimum corner.\nDefault: the origin. More."},
+                    "corner": {"$ref": "#/$defs/Place", "description": "The minimum corner.\nDefault: the origin. More."},
                     "face": {"description": "Refused: it belongs inside `plane`."},
-                    "height": {"type": "number"},
-                    "length": {"type": "number", "description": "Size along\nX. More text."},
-                    "name": {"type": ["string", "null"]},
+                    "height": length(),
+                    "length": length(),
+                    "body_name": {"type": ["string", "null"]},
                     "operation": {"$ref": "#/$defs/Op", "default": "new"},
-                    "width": {"type": "number"}
+                    "width": length()
                 },
-                "$defs": {"Op": {"oneOf": [{"const": "new"}, {"const": "join"}, {"enum": ["cut"]}]}}}}),
-            "select.clear" => json!({"label": "Clear Selection", "params": "", "input": {"type": "object", "properties": {}}}),
-            "solid.sphere" => json!({"label": "Sphere", "params": "", "input": {"type": "object",
-                "properties": {"radius": {"type": "number", "default": 10}, "center": {"type": "array"}}}}),
-            _ => json!({"label": command, "params": "anything", "input": null}),
-        })
+                "$defs": {"Place": place(), "Op": {"oneOf": [{"const": "new"}, {"const": "join"}, {"enum": ["cut"]}]}}}})),
+            "solid.sphere" => schema(json!({"radius": length(), "center": place()})),
+            "solid.fillet" => schema(json!({"radius": length(), "edges": {"type": "array"}, "tangent_chain": {"type": "boolean", "default": true}})),
+            "solid.shell" => schema(json!({"thickness": length(), "faces": {"type": "array"}, "body": {"type": "string"}})),
+            "solid.combine" => schema(
+                json!({"operation": {"type": "string"}, "target": {"type": "string"}, "tools": {"type": "array", "items": {"type": "string"}}}),
+            ),
+            "solid.extrude" => schema(json!({"distance": length(), "through_all": {"type": "boolean"}, "operation": {"type": "string"}})),
+            "sketch.line" => schema(json!({"points": {"type": "array", "items": place()}, "closed": {"type": "boolean"}})),
+            "sketch.move" => schema(
+                json!({"translate": {"type": "array", "items": {"type": "number"}}, "entities": {"type": "array", "items": {"type": "string"}}}),
+            ),
+            "sketch.polygon.inscribed" => schema(json!({
+                "center": {"type": "array", "items": {"type": "number"}}, "sides": {"type": "number"},
+                "radius": {"type": "number", "description": "To each corner, in mm. Positive."}})),
+            "sketch.text" => schema(json!({"text": {"type": "string"}, "at": place(), "height": length()})),
+            _ => Ok(json!({"label": command, "params": "anything", "input": null})),
+        }
     }
 
     fn run(&mut self, command: &str, args: &Value) -> Result<Value, String> {
-        if self.fail {
-            return Err("the kernel refused".into());
+        match command {
+            "selection.get" => return Ok(json!({"items": self.selected})),
+            "document.inspect" => return Ok(json!({"units": self.units})),
+            _ if self.fail => return Err("the kernel refused".into()),
+            _ => {}
         }
         self.ran.push((command.to_string(), args.clone()));
-        Ok(json!({"feature": 1}))
+        Ok(json!({"name": "Made1"}))
+    }
+}
+
+impl Fake {
+    fn last(&self) -> (&str, Value) {
+        self.ran.last().map(|(c, a)| (c.as_str(), a.clone())).expect("a command ran")
+    }
+}
+
+fn enter(state: &mut State, host: &mut Fake, line: &str) -> View {
+    state.line = line.into();
+    state.enter(host, false)
+}
+
+/// Clicks the row that stands for `id`, as the app reports it: by its place.
+fn click(state: &mut State, host: &mut Fake, id: &str) -> View {
+    let place = state.shown.iter().position(|row| row == id).unwrap_or_else(|| panic!("no row {id} in {:?}", state.shown));
+    state.pick(host, &place.to_string())
+}
+
+fn said(state: &State) -> &str {
+    state.log.last().map_or("", |(text, _)| text)
+}
+
+#[test]
+fn every_row_of_the_table_reads_and_every_name_is_its_own() {
+    let mut names: Vec<String> = verbs().iter().flat_map(|v| v.others.iter().chain([&v.name]).map(|n| plain(n))).collect();
+    let count = names.len();
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), count);
+    assert!(verbs().len() > 100);
+    for v in verbs() {
+        assert!(v.id.contains('.'), "{v:?}");
+        for slot in v.inputs.iter().chain(&v.options) {
+            assert!(slot.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'), "{v:?}");
+            // A misspelt kind would read as a single choice.
+            assert!(!matches!(&slot.kind, Kind::Choice(c) if c.len() < 2), "{v:?}");
+        }
     }
 }
 
 #[test]
-fn a_schema_gives_its_parameters_in_order_with_types_defaults_and_choices() {
-    let info = info(&Fake::default().describe("solid.box").unwrap());
-    let names: Vec<&str> = info.params.iter().map(|p| p.name.as_str()).collect();
-    assert_eq!(names, ["length", "width", "height", "centered", "corner", "name", "operation"]);
-    assert!(info.params[0].required && !info.params[3].required);
-    assert_eq!(info.params[0].about, "Size along X.");
-    assert_eq!(info.params[4].usual, "the origin");
-    assert_eq!(info.params[5].types, ["string"]);
-    assert_eq!(info.params[6].choices, ["new", "join", "cut"]);
-    assert_eq!(info.params[6].default, Some(json!("new")));
-    assert!(!info.params[6].required);
+fn a_schema_gives_types_defaults_choices_and_what_is_in_mm() {
+    let mut host = Fake::default();
+    let read = info(&host.describe("solid.box").unwrap());
+    let names: Vec<&str> = read.params.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["length", "width", "height", "centered", "corner", "body_name", "operation"]);
+    assert_eq!((read.params[4].usual.as_str(), read.params[4].mm), ("the origin", false));
+    assert_eq!((&read.params[6].choices[..], &read.params[6].default), (&["new", "join", "cut"].map(String::from)[..], &Some(json!("new"))));
+    let read = info(&host.describe("sketch.polygon.inscribed").unwrap());
+    assert_eq!(read.params.iter().map(|p| (p.name.as_str(), p.mm)).collect::<Vec<_>>(), [("center", true), ("sides", false), ("radius", true)]);
 }
 
 #[test]
 fn a_name_finds_its_command() {
-    assert_eq!(find("solid.box"), Found::One("solid.box"));
-    assert_eq!(find("box"), Found::One("solid.box"));
-    assert_eq!(find("Sphere"), Found::One("solid.sphere"));
-    assert!(matches!(find("solid."), Found::Many(hits) if hits.len() > 10));
+    let one = |text: &str| match find(text) {
+        Found::One(v) => v.name.clone(),
+        other => panic!("{text}: {other:?}"),
+    };
+    assert_eq!(one("box"), "Box");
+    assert_eq!(one("solid.box"), "Box");
+    assert_eq!(one("BooleanUnion"), "Union");
+    assert_eq!(one("sph"), "Sphere");
+    // An exact name wins over the names that start with it.
+    assert_eq!(one("circle"), "Circle");
+    assert!(matches!(find("rect"), Found::One(v) if v.name == "Rectangle"));
+    assert!(matches!(find("arra"), Found::Many(hits) if hits.len() == 3));
     assert_eq!(find("nonsense"), Found::None);
 }
 
 #[test]
-fn a_line_splits_at_spaces_outside_quotes_and_brackets() {
-    assert_eq!(tokens(r#"solid.box 40 name="my box" at=[1, 2, 3]"#), ["solid.box", "40", r#"name="my box""#, "at=[1, 2, 3]"]);
-}
-
-#[test]
-fn a_typed_value_follows_the_parameters_type() {
-    let t = |types: &[&str]| types.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert_eq!(value(&t(&["number"]), "40"), json!(40));
-    assert_eq!(value(&t(&["number"]), "40 mm"), json!("40 mm"));
-    assert_eq!(value(&t(&["string"]), "40"), json!("40"));
-    assert_eq!(value(&t(&["boolean"]), "yes"), json!(true));
-    assert_eq!(value(&t(&["array"]), "1,2,3"), json!([1, 2, 3]));
-    assert_eq!(value(&t(&["array"]), "[1, 2]"), json!([1, 2]));
-    assert_eq!(value(&[], "\"a b\""), json!("a b"));
-    assert_eq!(value(&[], "true"), json!(true));
-}
-
-#[test]
-fn values_are_asked_for_in_turn_and_the_last_one_runs_the_command() {
+fn name_inputs_and_options_on_one_line_run_the_command() {
     let (mut host, mut state) = (Fake::default(), State::default());
-    state.line = "box".into();
-    let view = state.enter(&mut host, false);
-    assert_eq!(view.prompt, "solid.box › length (number):");
+    let view = enter(&mut state, &mut host, "Box 40 20 5 Operation=Join");
+    assert_eq!(host.last(), ("solid.box", json!({"length": "40", "width": "20", "height": "5", "operation": "join"})));
+    assert_eq!(said(&state), "Box 40 20 5 Operation=Join  →  Made1");
+    assert_eq!(view.prompt, "Command  (Enter repeats: Box 40 20 5 Operation=Join):");
+    // Short, in any case, an option before the inputs, a point, an expression.
+    enter(&mut state, &mut host, "box op=c corner=1,2,3 w/2 \"a + 1\" 5");
+    assert_eq!(host.last().1, json!({"length": "w/2", "width": "a + 1", "height": "5", "operation": "cut", "corner": ["1", "2", "3"]}));
+    // Enter on its own does it again.
+    enter(&mut state, &mut host, "");
+    assert_eq!(host.ran.len(), 3);
+    assert_eq!(host.ran[1], host.ran[2]);
+}
+
+#[test]
+fn left_out_inputs_are_asked_for_in_turn_with_the_options_shown() {
+    let (mut host, mut state) = (Fake::default(), State::default());
+    let view = enter(&mut state, &mut host, "box 40");
+    assert_eq!(view.prompt, "Box 40 › Width  ( Operation=new  Corner  Center  BodyName ):");
     assert_eq!(view.field, "");
-    assert!(view.rows[0].1.starts_with("▸ length (needed)"), "{:?}", view.rows[0]);
-    for (typed, next) in [("40", "width"), ("centered=yes", "width"), ("20", "height")] {
-        state.line = typed.into();
-        let view = state.enter(&mut host, false);
-        assert!(view.prompt.starts_with(&format!("solid.box › {next}")), "{typed}: {}", view.prompt);
-        assert!(host.ran.is_empty());
-    }
-    state.line = "5".into();
-    let view = state.enter(&mut host, false);
-    assert_eq!(host.ran, [("solid.box".to_string(), json!({"length": 40, "centered": true, "width": 20, "height": 5}))]);
-    assert_eq!(view.prompt, "Command (help for help):");
-    assert!(view.rows[0].1.starts_with("✓ solid.box length=40 centered=true width=20 height=5"), "{:?}", view.rows[0]);
-    assert_eq!(state.command, None);
-}
-
-#[test]
-fn a_command_with_only_options_waits_for_an_empty_line() {
-    let (mut host, mut state) = (Fake::default(), State::default());
-    state.line = "sphere".into();
-    let view = state.enter(&mut host, false);
-    assert_eq!(view.prompt, "solid.sphere › empty line to run, or option=value:");
-    assert!(view.rows[0].1.contains("radius = 10 (default)"), "{:?}", view.rows[0]);
-    state.line = "rad=25".into();
-    state.enter(&mut host, false);
+    let view = enter(&mut state, &mut host, "op=join");
+    assert_eq!(view.prompt, "Box 40 Operation=join › Width  ( Operation=join  Corner  Center  BodyName ):");
+    enter(&mut state, &mut host, "20");
     assert!(host.ran.is_empty());
-    // A click on a parameter asks for that one; a bare value then goes to it.
-    let view = state.pick(&mut host, "param:center");
-    assert_eq!(view.prompt, "solid.sphere › center (array):");
-    state.line = "1 2 3".into();
-    state.enter(&mut host, false);
-    state.enter(&mut host, false);
-    assert_eq!(host.ran, [("solid.sphere".to_string(), json!({"radius": 25, "center": [1, 2, 3]}))]);
+    enter(&mut state, &mut host, "5");
+    assert_eq!(host.last().1, json!({"length": "40", "width": "20", "height": "5", "operation": "join"}));
+    // The next time the last values are offered, and an empty line takes them.
+    let view = enter(&mut state, &mut host, "box");
+    assert!(view.prompt.starts_with("Box › Length <40>  ("), "{}", view.prompt);
+    enter(&mut state, &mut host, "");
+    enter(&mut state, &mut host, "30");
+    enter(&mut state, &mut host, "");
+    assert_eq!(host.last().1, json!({"length": "40", "width": "30", "height": "5"}));
 }
 
 #[test]
-fn one_line_runs_at_once_and_a_command_without_parameters_too() {
+fn an_input_without_a_value_to_offer_is_asked_for_again() {
     let (mut host, mut state) = (Fake::default(), State::default());
-    state.line = "solid.box 40 20 height=5 op=join".into();
-    state.enter(&mut host, false);
-    state.line = "select.clear".into();
-    state.enter(&mut host, false);
-    assert_eq!(host.ran[0], ("solid.box".to_string(), json!({"length": 40, "width": 20, "height": 5, "operation": "join"})));
-    assert_eq!(host.ran[1], ("select.clear".to_string(), json!({})));
+    enter(&mut state, &mut host, "sphere");
+    enter(&mut state, &mut host, "");
+    assert_eq!((said(&state), host.ran.len()), ("✗ Radius", 0));
+    state.enter(&mut host, true);
+    assert_eq!((state.command.as_deref(), host.ran.len()), (Some("Sphere"), 0));
+    state.cancel(&mut host);
+    assert_eq!((state.command.as_deref(), said(&state)), (None, "Sphere cancelled"));
 }
 
 #[test]
-fn a_semicolon_enters_without_leaving_the_field() {
+fn the_prompt_follows_the_line_as_it_is_typed() {
+    let (mut host, mut state) = (Fake::default(), State::default());
+    let mut prompt = |text: &str| state.typed(&mut host, text).prompt;
+    assert!(prompt("box").starts_with("Box › Length  ("));
+    assert!(prompt("box 4").starts_with("Box › Length  ("));
+    assert!(prompt("box 40 ").starts_with("Box 40 › Width  ("));
+    assert!(prompt("box 40 20 5 ").starts_with("Box 40 20 5 › Enter to run  ("));
+    assert_eq!(prompt("box 1 2 3 4 "), "✗ Box takes no more inputs: `4`");
+    assert_eq!(prompt("box nope=1 "), "✗ Box has no option nope");
+    let view = state.typed(&mut host, "arra");
+    assert_eq!(view.rows[0], ("verb:ArrayLinear".into(), "ArrayLinear   Dir1 Count1 Spacing1 (bodies)".into()));
+    assert!(host.ran.is_empty());
+}
+
+#[test]
+fn two_spaces_or_a_semicolon_are_enter_while_typing() {
+    for (line, runs) in [("box 40 20 5  ", 1), ("box;40;20;5;", 1), ("box  40  20  5  ", 1), ("box 40 20 5 ", 0), ("box \"a  b\" 2 3 ", 0)] {
+        let (mut host, mut state) = (Fake::default(), State::default());
+        let mut typed = String::new();
+        for c in line.chars() {
+            typed.push(c);
+            let field = state.typed(&mut host, &typed).field;
+            // What was entered is not put back when the field is left.
+            assert_eq!(field, if state.line.is_empty() && !state.consumed.is_empty() { "" } else { typed.as_str() });
+        }
+        assert_eq!(host.ran.len(), runs, "{line}");
+        // The field was left and is empty again: what is typed now is a new line.
+        state.typed(&mut host, "s");
+        assert_eq!(state.consumed, "");
+    }
+}
+
+#[test]
+fn the_next_line_can_follow_in_the_same_field() {
     let (mut host, mut state) = (Fake::default(), State::default());
     let mut typed = String::new();
-    for c in "box;40;20;".chars() {
+    for c in "box 1 2 3  sphere 4  ".chars() {
         typed.push(c);
         state.typed(&mut host, &typed);
     }
-    assert_eq!(state.command.as_deref(), Some("solid.box"));
-    assert!(host.ran.is_empty());
-    typed.push('5');
-    let view = state.typed(&mut host, &typed);
-    assert_eq!((view.field.as_str(), state.line.as_str()), ("box;40;20;5", "5"));
-    typed.push(';');
-    state.typed(&mut host, &typed);
+    assert_eq!(host.ran.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>(), ["solid.box", "solid.sphere"]);
+}
+
+#[test]
+fn points_are_read_in_order_and_from_the_last_one() {
+    let (mut host, mut state) = (Fake::default(), State::default());
+    enter(&mut state, &mut host, "line 0,0 40,0 @0,20 closed=yes");
+    assert_eq!(host.last(), ("sketch.line", json!({"points": [["0", "0"], ["40", "0"], ["40", "20"]], "closed": true})));
+    // One at a time, an empty line ends them.
+    enter(&mut state, &mut host, "line");
+    enter(&mut state, &mut host, "p1");
+    let view = enter(&mut state, &mut host, "5,5");
+    assert!(view.prompt.starts_with("Line p1 5,5 › Next point, or Enter when done"), "{}", view.prompt);
+    enter(&mut state, &mut host, "6,6");
     assert_eq!(host.ran.len(), 1);
-    // The field was left and is empty again: what is typed now is a new line.
-    state.typed(&mut host, "s");
-    assert_eq!((state.consumed.as_str(), state.line.as_str()), ("", "s"));
+    enter(&mut state, &mut host, "");
+    assert_eq!(host.last().1, json!({"points": ["p1", ["5", "5"], ["6", "6"]]}));
+    enter(&mut state, &mut host, "line 5 6");
+    assert_eq!(said(&state), "✗ `5` is not a point: type it as x,y or x,y,z");
 }
 
 #[test]
-fn typing_lists_the_matches_then_the_commands_parameters() {
-    let (mut host, mut state) = (Fake::default(), State::default());
-    let view = state.typed(&mut host, "solid.s");
-    assert!(view.rows.iter().any(|(id, _)| id == "solid.sphere") && view.rows.iter().all(|(id, _)| id.starts_with("solid.")), "{:?}", view.rows);
-    let view = state.typed(&mut host, "solid.sphere radius=3");
-    assert_eq!(view.rows[0], ("solid.sphere".to_string(), "solid.sphere — Sphere".to_string()));
-    assert!(view.rows[1].1.starts_with("✓ radius = 3"), "{:?}", view.rows[1]);
-    // A click on a match starts it.
-    let view = state.pick(&mut host, "solid.sphere");
-    assert_eq!((state.command.as_deref(), view.field.as_str()), (Some("solid.sphere"), ""));
+fn plain_numbers_the_app_reads_in_mm_are_converted_from_the_designs_unit() {
+    let (mut host, mut state) = (Fake { units: "in", ..Fake::default() }, State::default());
+    enter(&mut state, &mut host, "sketchmove 1,2 l1,l2");
+    assert_eq!(host.last().1, json!({"translate": [25.4, 50.8], "entities": ["l1", "l2"]}));
+    enter(&mut state, &mut host, "polygon 0,0 2 6");
+    assert_eq!(host.last().1, json!({"center": [0.0, 0.0], "radius": 50.8, "sides": 6}));
+    // Text goes as typed: the app reads it in the design's unit.
+    enter(&mut state, &mut host, "sphere 1 center=1,0,0");
+    assert_eq!(host.last().1, json!({"radius": "1", "center": ["1", "0", "0"]}));
 }
 
 #[test]
-fn run_now_needs_what_has_no_default_and_cancel_drops_the_command() {
+fn what_is_selected_in_the_view_is_taken() {
+    let edge = json!({"type": "edge", "body": "Body1", "index": 3, "point": [1, 2, 3]});
     let (mut host, mut state) = (Fake::default(), State::default());
-    state.line = "box".into();
-    state.enter(&mut host, true);
-    assert!(host.ran.is_empty());
-    assert_eq!(state.log.last().unwrap().0, "✗ length is needed first");
+    let view = enter(&mut state, &mut host, "fillet 2");
+    assert!(view.prompt.starts_with("Fillet 2 › Select edges in the view, then Enter  ( TangentChain=Yes"), "{}", view.prompt);
+    host.selected = vec![edge.clone(), edge];
+    enter(&mut state, &mut host, "");
+    assert_eq!(host.last(), ("solid.fillet", json!({"radius": "2", "edges": [{"body": "Body1", "index": 3}, {"body": "Body1", "index": 3}]})));
+    host.selected = vec![json!({"type": "face", "body": "Body1", "index": 1, "point": [1.0, 2.0, 5.0]})];
+    enter(&mut state, &mut host, "shell 1");
+    assert_eq!(host.last().1, json!({"thickness": "1", "faces": [[1.0, 2.0, 5.0]], "body": "Body1"}));
+    host.selected = ["A", "B", "C"].map(|n| json!({"type": "body", "name": n})).to_vec();
+    enter(&mut state, &mut host, "subtract");
+    assert_eq!(host.last(), ("solid.combine", json!({"operation": "cut", "target": "A", "tools": ["B", "C"]})));
+    enter(&mut state, &mut host, "delete");
+    assert_eq!(host.last(), ("selection.delete", json!({"items": host.selected})));
+    // Typed names win over the selection.
+    enter(&mut state, &mut host, "union X Y Z");
+    assert_eq!(host.last().1, json!({"operation": "join", "target": "X", "tools": ["Y", "Z"]}));
+}
+
+#[test]
+fn a_command_that_needs_nothing_runs_at_once() {
+    let (mut host, mut state) = (Fake::default(), State::default());
+    enter(&mut state, &mut host, "extrudecut");
+    assert_eq!(host.last(), ("solid.extrude", json!({"through_all": true, "operation": "cut"})));
+    enter(&mut state, &mut host, "selnone");
+    assert_eq!(host.last(), ("select.clear", json!({})));
+}
+
+#[test]
+fn a_text_takes_the_whole_line_when_it_is_asked_for() {
+    let (mut host, mut state) = (Fake::default(), State::default());
+    enter(&mut state, &mut host, "text 0,0");
+    enter(&mut state, &mut host, "two words");
+    enter(&mut state, &mut host, "");
+    assert_eq!(host.last().1, json!({"at": ["0", "0"], "text": "two words", "height": "5"}));
+    assert_eq!(state.last.as_deref(), Some("Text 0,0 \"two words\" 5"));
+}
+
+#[test]
+fn a_click_starts_a_command_and_changes_its_options() {
+    let (mut host, mut state) = (Fake::default(), State::default());
+    state.typed(&mut host, "box 40 2");
+    // What was typed is kept.
+    let view = click(&mut state, &mut host, "option:operation");
+    assert!(view.prompt.starts_with("Box 40 2 Operation=join › Height"), "{}", view.prompt);
+    let view = click(&mut state, &mut host, "option:corner");
+    assert!(view.prompt.contains("› Corner (x,y)"), "{}", view.prompt);
+    let view = enter(&mut state, &mut host, "1,1,1");
+    assert!(view.prompt.contains("› Height"), "{}", view.prompt);
+    assert!(!view.rows.iter().any(|(id, _)| id == "option:centered"));
+    let view = click(&mut state, &mut host, "all");
+    assert!(view.rows.iter().any(|(id, _)| id == "option:centered"));
+    click(&mut state, &mut host, "option:centered");
+    enter(&mut state, &mut host, "3");
+    assert_eq!(host.last().1, json!({"length": "40", "width": "2", "height": "3", "operation": "join", "corner": ["1", "1", "1"], "centered": true}));
+    state.typed(&mut host, "arra");
+    let view = click(&mut state, &mut host, "verb:ArrayPolar");
+    assert!(view.prompt.starts_with("ArrayPolar › Count"), "{}", view.prompt);
     state.cancel(&mut host);
-    assert_eq!((state.command.clone(), state.log.last().unwrap().0.as_str()), (None, "solid.box cancelled"));
-    state.line = "sphere".into();
-    state.enter(&mut host, true);
-    assert_eq!(host.ran, [("solid.sphere".to_string(), json!({}))]);
+    state.typed(&mut host, "s");
+    let view = click(&mut state, &mut host, "verb:Sphere");
+    assert!(view.prompt.starts_with("Sphere › Radius"), "{}", view.prompt);
 }
 
 #[test]
-fn a_failed_command_stays_to_be_put_right_and_a_log_line_brings_a_command_back() {
+fn a_failed_command_stays_and_a_line_of_the_log_comes_back() {
     let (mut host, mut state) = (Fake { fail: true, ..Fake::default() }, State::default());
-    state.line = "solid.box 1 2 3".into();
-    state.enter(&mut host, false);
-    assert_eq!(state.command.as_deref(), Some("solid.box"));
-    assert!(state.log.last().unwrap().0.contains("the kernel refused"));
+    enter(&mut state, &mut host, "box 1 2 3");
+    assert_eq!((state.command.as_deref(), said(&state)), (Some("Box"), "✗ Box 1 2 3: the kernel refused"));
     host.fail = false;
-    state.enter(&mut host, false);
-    assert_eq!((host.ran.len(), state.command.clone()), (1, None));
+    enter(&mut state, &mut host, "h=4");
+    enter(&mut state, &mut host, "");
+    assert_eq!(host.last().1["height"], json!("4"));
     let last = state.log.len() - 1;
-    let view = state.pick(&mut host, &format!("log:{last}"));
-    assert_eq!(view.field, "solid.box length=1 width=2 height=3");
+    assert_eq!(click(&mut state, &mut host, &format!("log:{last}")).field, "Box 1 2 4");
 }
 
 #[test]
-fn an_unclear_name_stays_in_the_field() {
+fn an_unclear_or_unknown_name_stays_in_the_field() {
     let (mut host, mut state) = (Fake::default(), State::default());
-    state.line = "solid.".into();
-    let view = state.enter(&mut host, false);
-    assert_eq!((view.field.as_str(), state.command.clone()), ("solid.", None));
+    assert_eq!(enter(&mut state, &mut host, "arra 1").field, "arra 1");
+    assert_eq!(enter(&mut state, &mut host, "nonsense").field, "nonsense");
+    assert_eq!(said(&state), "✗ Unknown command: nonsense");
+    enter(&mut state, &mut host, "?");
+    assert_eq!(said(&state), HELP[0]);
 }
 
 #[test]
 fn the_state_survives_being_stored() {
     let (mut host, mut state) = (Fake::default(), State::default());
-    state.line = "box".into();
-    state.enter(&mut host, false);
+    enter(&mut state, &mut host, "sphere 5");
+    enter(&mut state, &mut host, "box 40 op=join");
     state.typed(&mut host, "4");
     assert_eq!(State::from_json(&serde_json::from_str(&state.to_json().to_string()).unwrap()), state);
 }
@@ -216,10 +363,43 @@ fn the_state_survives_being_stored() {
 fn exec_runs_one_line_or_says_what_is_missing() {
     let mut host = Fake::default();
     let reply = exec(&mut host, "box 40 20 5").unwrap();
-    assert_eq!(reply["args"], json!({"length": 40, "width": 20, "height": 5}));
-    assert_eq!(exec(&mut host, "box 40").unwrap_err(), "solid.box needs width");
-    assert!(exec(&mut host, "solid.").unwrap_err().contains("matches"));
-    // A command without a schema takes any name=value.
-    exec(&mut host, "timeline.edit index=2 depth=5").unwrap();
-    assert_eq!(host.ran.last().unwrap(), &("timeline.edit".to_string(), json!({"index": 2, "depth": 5})));
+    assert_eq!((&reply["line"], &reply["command"]), (&json!("Box 40 20 5"), &json!("solid.box")));
+    assert_eq!(exec(&mut host, "box 40").unwrap_err(), "Box needs: Width");
+    assert!(exec(&mut host, "arra").unwrap_err().contains("could be ArrayLinear"));
+    // A command without a schema takes any option; a loft's sections are sketches.
+    exec(&mut host, "loft Sketch1 Sketch2 ruled=yes").unwrap();
+    assert_eq!(host.last().1, json!({"sections": [{"sketch": "Sketch1"}, {"sketch": "Sketch2"}], "ruled": "yes"}));
+    exec(&mut host, "plane3point 0,0,0 1,0,0 0,1,0").unwrap();
+    assert_eq!(host.last().1["b"], json!({"point": [1.0, 0.0, 0.0]}));
+}
+
+#[test]
+fn odd_text_is_refused_not_a_crash() {
+    for line in [
+        "é 1",
+        "box é=1",
+        "box = =",
+        "box \"",
+        "line @",
+        "line [",
+        "line ,, @1,1",
+        "box  é",
+        ";;;",
+        "union , ,",
+        "move -",
+        "option:é",
+        "fillet \"\" \"\"",
+        "box ={[(",
+    ] {
+        let (mut host, mut state) = (Fake::default(), State::default());
+        for end in line.char_indices().map(|(i, c)| i + c.len_utf8()) {
+            state.typed(&mut host, &line[..end]);
+        }
+        state.enter(&mut host, false);
+        state.enter(&mut host, true);
+        state.pick(&mut host, line);
+        state.pick_row(&mut host, line);
+        state.pick(&mut host, "0");
+        let _ = exec(&mut host, line);
+    }
 }

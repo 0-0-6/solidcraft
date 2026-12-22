@@ -1,0 +1,21 @@
+{
+  "entry": "type",
+  "description": "A sketch, a line shape and an extrusion, typed in one go.",
+  "params": {
+    "panel": "cli",
+    "event": "change",
+    "path": "/cli/line",
+    "row": null,
+    "value": {
+      "text": "Sketch XY;Line 0,0 40,0 @0,20 @-40,0 0,0;Finish;Extrude 5;"
+    }
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4000
+      }
+    }
+  }
+}

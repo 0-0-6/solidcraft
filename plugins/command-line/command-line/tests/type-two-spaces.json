@@ -1,0 +1,21 @@
+{
+  "entry": "type",
+  "description": "Two spaces are Enter: the whole line makes the box.",
+  "params": {
+    "panel": "cli",
+    "event": "change",
+    "path": "/cli/line",
+    "row": null,
+    "value": {
+      "text": "Box 40 20 5  "
+    }
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4000
+      }
+    }
+  }
+}

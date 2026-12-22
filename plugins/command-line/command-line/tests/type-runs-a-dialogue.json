@@ -1,6 +1,21 @@
 {
   "entry": "type",
-  "description": "A whole exchange typed with `;` makes the box.",
-  "params": {"panel": "cli", "event": "change", "path": "/cli/line", "row": null, "value": {"text": "sphere;radius=5;;"}},
-  "expect": {"model": {"body_count": 1}}
+  "description": "A command asked for one input at a time.",
+  "params": {
+    "panel": "cli",
+    "event": "change",
+    "path": "/cli/line",
+    "row": null,
+    "value": {
+      "text": "box;40;20;5;"
+    }
+  },
+  "expect": {
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4000
+      }
+    }
+  }
 }

@@ -1,7 +1,11 @@
 # Command Line for SolidCraft
 
-A plugin that adds a docked **Command Line** panel: type a command's name, see its parameters
-and their defaults, enter the values one at a time or on one line, and run it.
+A plugin that adds a docked **Command Line** panel. A command is its name, then its inputs, then
+any options:
+
+```
+Box 40 20 5 Operation=join
+```
 
 It is a separate work that talks to SolidCraft only through its plugin interface. It is not part
 of SolidCraft and is not endorsed by its maintainers.
@@ -9,37 +13,59 @@ of SolidCraft and is not endorsed by its maintainers.
 ## Using it
 
 Open the panel with **Plugins › Command Line › open** (or its button in the Model tab's Plugins
-group). It docks at the bottom.
+group). It docks at the bottom. The Prompt line follows what you type: what is entered so far, the
+next input, and the options with their present values:
 
-- **Type a name, or part of one.** `box` finds `solid.box`. While you type, the list shows the
-  matching commands, then the command's parameters with their types and defaults. Click a match
-  to start it.
-- **Enter** starts the command. Each value it needs is asked for in turn, in the Prompt line.
-- **`name=value`** sets any option at any time (`centered=yes`). A parameter can be named by the
-  start of its name. Click a parameter in the list to set that one next.
-- **An empty line** runs the command with the defaults that are left. **Run now** does the same
-  at any point. **Cancel** drops the command.
-- **One line** also works: `solid.box length=40 width=20 height=5`, or bare values in order:
-  `solid.box 40 20 5`.
-- **`;` enters a line without leaving the field**, since the panel cannot see the Enter key:
-  `box;40;20;5;`.
-- Click a ✓ line in the log to bring that command back into the field. `help` lists this.
+```
+Box 40 20 › Height <5>  ( Operation=new  Corner  Center  BodyName ):
+```
 
-Programs and agents can run one line with the `command-line.exec` command: `{"line": "box 40 20 5"}`.
+- **All on one line**, or only the name: what you leave out is asked for in turn. The value in
+  `< >` is what you gave last time; an empty Enter takes it.
+- **Options** are `Name=value`, anywhere after the command's name. Any case and any start of the
+  name or choice will do: `op=j`. Or click an option in the list: a choice moves to its next
+  value, anything else is asked for. `All … options` lists the ones that are seldom needed.
+- **Enter** while typing is **two spaces** or `;`, so commands can follow each other without
+  leaving the field: `Box 40 20 5  Sphere 8 center=20,10,5  `. Or press the Enter button: Tab,
+  then Enter, then Shift+Tab to go back to the field.
+- **Enter with nothing typed** does the last command again. **Run now** takes every value that is
+  offered. **Cancel** drops the command.
+- **Points** are `x,y` or `x,y,z`; `@dx,dy` goes from the point before. Lengths can be expressions
+  (`"w / 2"`, in quotes when they hold a space) and are in the design's unit.
+- **Picking**: `Fillet 2` rounds the edges selected in the view, `Shell 1` opens the selected
+  faces, `Move 10,0,0` moves the selected bodies, `Subtract` cuts the other selected bodies out
+  of the first. With nothing selected the prompt asks you to select. Names and points work too:
+  `Union Body1 Body2`.
+- Click a line of the log to bring that command back. `?` shows this in short.
+
+```
+Sketch XY
+Rectangle 0,0 40,20
+Circle 10,10 3
+Finish
+Extrude 5
+```
+
+[`verbs.txt`](verbs.txt) is the list of commands, with their other names, inputs and options. A
+SolidCraft id such as `solid.box` works as a name too.
+
+Programs and agents can run one line with the `command-line.exec` command: `{"line": "Box 40 20 5"}`.
+
+## Changing the commands
+
+Edit `verbs.txt`: its first lines explain the columns. Then run `./build.sh`. SolidCraft lets a
+plugin use at most 128 of its commands (it has about 900).
 
 ## What it cannot do
 
 These are limits of what SolidCraft lets a plugin do, not choices:
 
-- **No Enter key, no typing without clicking the field.** A plugin only learns that a text field
-  changed. Use the Enter button, or `;`.
-- **At most 128 commands.** A plugin must list each command it runs. `commands.txt` holds the
-  list; edit it, run `make-manifest.py`, and build again. SolidCraft has about 900 commands.
-- **No live preview and no picking in the viewport.** A command runs once its values are in.
-  Geometry is named by text, as in a script.
-- **A command that fails ends the run.** SolidCraft shows the reason in its status bar and
-  discards everything that run did, the panel's own note about it included. The command stays as
-  it was before the last line: put the value right and enter it again, or Cancel.
+- **No Enter key in the field.** A plugin only learns that a text field changed. The Enter key just
+  leaves the field, and what you type next goes to the app's own shortcuts: use two spaces.
+- **No typing without clicking the field first**, and no picking of points in the view.
+- **No live preview.** A command runs once its values are in.
+- **A command that fails ends the run.** SolidCraft shows the reason in a message, and the line
+  stays in the field: put it right and enter it again, or Cancel.
 - **One undo step per run.**
 
 ## Building
@@ -47,12 +73,9 @@ These are limits of what SolidCraft lets a plugin do, not choices:
 Needs Rust with the `wasm32-unknown-unknown` target and `wasm-tools` (or the `wrap` helper here).
 
 ```sh
-python3 make-manifest.py .
-cd command-line-src && cargo test && cargo build --release --target wasm32-unknown-unknown && cd ..
-wasm-tools component new command-line-src/target/wasm32-unknown-unknown/release/command_line_src.wasm -o command-line/command-line.wasm
+./build.sh
 solidcraft-cli plugin check command-line
 solidcraft-cli plugin test command-line --require-cases
-cd command-line && zip -r ../command-line.zip plugin.json command-line.wasm && cd ..
 ```
 
 `command-line-src/wit/plugin.wit` is a copy of SolidCraft's `crates/craft-plugin/wit/plugin.wit`

@@ -1,0 +1,20 @@
+{
+  "entry": "exec",
+  "description": "Options follow the inputs, in any case and by the start of their name.",
+  "params": {
+    "line": "box 40 20 5 op=New corner=10,0,0 body=Plate"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "line": "Box 40 20 5 Operation=New Corner=10,0,0 BodyName=Plate"
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 4000
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
-//! Command Line: a docked panel for SolidCraft where a command is typed by name, its parameters
-//! and defaults are listed, and the values are entered one at a time or on one line.
+//! Command Line: a docked panel for SolidCraft where a command is typed as its name, its inputs
+//! and its options, on one line or asked for one at a time.
 //!
 //! The app draws the panel; this component only gets the events (a change of the input field, a
 //! press of a button, a click on a row) and answers with the panel's new texts. Every run starts
@@ -13,7 +13,9 @@ mod guest {
 
     use super::core::{self, Host, State, View};
     use craft::plugin::types::{Datum, FieldFailure, PluginError, Value as Cell};
-    use craft::plugin::ui::{self, ButtonSpec, Declarations, DockZone, Field, FieldKind, FormSpec, Layout, ListSpec, Node, PanelSpec, UiEvent, Widget};
+    use craft::plugin::ui::{
+        self, ButtonSpec, Declarations, DockZone, Field, FieldKind, FormSpec, Layout, ListSpec, Node, PanelSpec, UiEvent, Widget,
+    };
     use craft::plugin::{commands, user_storage};
     use serde_json::{Value, json};
 
@@ -109,7 +111,12 @@ mod guest {
             };
             let nodes = vec![
                 Node { widget: Widget::Group(vec![1, 2, 3]) },
-                Node { widget: Widget::Form(FormSpec { bind: "/cli".into(), fields: vec![field("prompt", "Prompt", None), field("line", "Input", Some("type"))] }) },
+                Node {
+                    widget: Widget::Form(FormSpec {
+                        bind: "/cli".into(),
+                        fields: vec![field("prompt", "Prompt", None), field("line", "Command", Some("type"))],
+                    }),
+                },
                 Node { widget: Widget::Toolbar(vec![button("Enter", "enter"), button("Run now", "run"), button("Cancel", "cancel")]) },
                 Node { widget: Widget::ItemList(ListSpec { bind: "/out".into(), on_select: Some("pick".into()) }) },
             ];

@@ -1,6 +1,0 @@
-{
-  "entry": "type",
-  "description": "Typing a command's name lists it with its parameters.",
-  "params": {"panel": "cli", "event": "change", "path": "/cli/line", "row": null, "value": {"text": "solid.box"}},
-  "expect": {"reply": {"result": {"prompt": "Command (help for help):"}}}
-}

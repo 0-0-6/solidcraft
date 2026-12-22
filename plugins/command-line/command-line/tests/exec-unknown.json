@@ -1,6 +1,11 @@
 {
   "entry": "exec",
-  "description": "A name no command matches is refused and changes nothing.",
-  "params": {"line": "nonsense 1 2"},
-  "expect": {"error": "invalid_input", "message": "no command matches"}
+  "description": "A name no command has is refused and changes nothing.",
+  "params": {
+    "line": "nonsense 1 2"
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "Unknown command"
+  }
 }
