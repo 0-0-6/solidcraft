@@ -1240,7 +1240,7 @@ impl State {
             let about = active.param(&slot.name).map(|p| p.about.clone()).unwrap_or_default();
             let now = active.unset(&slot);
             let fits = active.choices(&slot).into_iter().filter(|c| plain(c).starts_with(&plain(typed)));
-            let kind = |c: &str| if now.as_deref() == Some(c) { "✓".to_string() } else { String::new() };
+            let kind = |c: &str| if now.as_deref() == Some(c) { "Default".to_string() } else { String::new() };
             return fits.take(MAX_ROWS).map(|c| row(format!("{}={c}", title(&slot.name)), kind(&c), about.clone())).collect();
         }
         let typed = plain(word);

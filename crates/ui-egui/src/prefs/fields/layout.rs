@@ -51,6 +51,8 @@ macro_rules! layout_preferences {
             browser_rows_start_closed: bool = false, PAGE_LAYOUT;
             /// Use distinct tab treatments for the focused view, cards, hidden views, and pop-outs.
             clear_view_tabs: bool = true, PAGE_LAYOUT;
+            /// The Command Line panel (`view.command_line`) shows.
+            command_line: bool = false, PAGE_LAYOUT;
             /// Search commands opens centred over the view instead of in the ribbon's top-right corner
             /// (#18309); the shortcut, results and keys are the same. Off by default: it opens in place.
             command_search_centred: bool = false, PAGE_LAYOUT;
@@ -130,8 +132,6 @@ macro_rules! layout_preferences {
             /// (relative to the folder).
             library_folder: String = String::new(), PAGE_LAYOUT;
             library_open: bool = false, PAGE_LAYOUT;
-            /// The Command Line panel (`view.command_line`) shows.
-            command_line: bool = false, PAGE_LAYOUT;
             library_size: LibrarySize = LibrarySize::default(), PAGE_LAYOUT;
             /// The order the parts library lists a folder's cards in: by name (folders first) or
             /// by the files' date modified, each ascending or descending. Name A–Z, as before.
