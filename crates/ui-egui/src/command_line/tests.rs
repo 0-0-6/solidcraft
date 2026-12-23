@@ -186,6 +186,8 @@ fn suggestions_are_names_then_options_then_choices() {
     let prompt = t.prompt("three");
     assert!(prompt.armed);
     assert_eq!(texts(&prompt), ["ThreePointArc", "ThreePointCircle", "ThreePointRectangle", "PlaneThroughThreePoints"]);
+    let prompt = t.prompt("rect");
+    assert_eq!((prompt.rows[0].text.as_str(), prompt.rows[0].kind.as_str()), ("Rectangle", "Point1 Point2"), "the plain one first");
     assert_eq!(texts(&t.prompt("box 40 o")), ["Operation="]);
     // The seldom used ones only once they are asked for.
     assert_eq!(texts(&t.prompt("box 40 cent")), ["Center=", "Centered="]);

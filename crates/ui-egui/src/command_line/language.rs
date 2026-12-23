@@ -396,7 +396,8 @@ impl Catalogue {
             }
         };
         let mut hits: Vec<(usize, &Arc<Verb>)> = self.verbs.iter().filter_map(|v| Some((rank(v)?, v))).collect();
-        hits.sort_by_key(|(rank, _)| *rank);
+        // Of names that start alike, the shortest is the plainest: `Rectangle`, then the others.
+        hits.sort_by_key(|(rank, v)| (*rank, v.name.len()));
         let first = hits.first().map_or(9, |(rank, _)| *rank);
         // The table's commands come before the others that start alike.
         let sure = first == 0 || (first < 3 && hits.iter().filter(|(rank, _)| *rank == first).count() == 1) || hits.len() == 1;
@@ -1325,7 +1326,11 @@ pub fn accept(line: &str, row: &Row) -> String {
 }
 
 fn command_row(verb: &Verb) -> Row {
-    let inputs: Vec<String> = verb.inputs.iter().map(|s| title(&s.name)).collect();
+    let input = |s: &Slot| match s.name.strip_prefix('p').and_then(|n| n.parse::<u8>().ok()) {
+        Some(at) => format!("Point{}", at.saturating_add(1)),
+        None => title(&s.name),
+    };
+    let inputs: Vec<String> = verb.inputs.iter().map(input).collect();
     let kind = if verb.plain { verb.id.clone() } else { inputs.join(" ") };
     let detail = if verb.others.is_empty() { verb.id.clone() } else { format!("{} ({})", verb.id, verb.others.join(", ")) };
     Row { text: verb.name.clone(), kind, detail, is_command: true }
