@@ -33,9 +33,9 @@ Box 40 20 › Height <5>  ( Operation=new  Corner  Center  BodyName ):
 - **Points** are `x,y` or `x,y,z`; `@dx,dy` goes from the point before. Lengths can be expressions
   (`"w / 2"`, in quotes when they hold a space) and are in the design's unit.
 - **Picking**: `Fillet 2` rounds the edges selected in the view, `Shell 1` opens the selected
-  faces, `Move 10,0,0` moves the selected bodies, `Subtract` cuts the other selected bodies out
+  faces, `Move 10,0,0` moves the selected bodies, `CombineCut` cuts the other selected bodies out
   of the first. With nothing selected the prompt asks you to select. Names and points work too:
-  `Union Body1 Body2`.
+  `CombineJoin Body1 Body2`.
 - Click a line of the log to bring that command back. `?` shows this in short.
 
 ```

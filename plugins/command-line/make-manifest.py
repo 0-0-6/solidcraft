@@ -9,7 +9,7 @@ event = {"type": "object", "additionalProperties": True, "properties": {}}
 manifest = {
     "id": "command-line",
     "name": "Command Line",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "description": "Type commands by name with their inputs and options: Box 40 20 5 Operation=join.",
     "capabilities": ["commands@0.2", "ui@0.1", "user-storage@0.1"],
     "runtime": {

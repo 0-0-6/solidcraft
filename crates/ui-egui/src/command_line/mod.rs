@@ -19,7 +19,7 @@ use solidcraft_theme::Tokens;
 
 use crate::SolveApp;
 use crate::ui_kit;
-use language::{Ask, Catalogue, Entry, Host, Info, Job, Outcome, Prompt, Say, State, ToolLine, Verb};
+use language::{Ask, Catalogue, Entry, Host, Info, Job, Outcome, Prompt, Row, Say, State, ToolLine, Verb};
 
 pub(crate) const TITLE_KEY: &str = "ui.command_line.command";
 /// The part of a one-row panel that what was entered before may take.
@@ -28,6 +28,8 @@ const PROMPT_SHARE: f32 = 0.4;
 const REGAIN_FRAMES: u64 = 8;
 /// The part of the field that its note may take.
 const NOTE_SHARE: f32 = 0.6;
+/// Earlier lines that are kept between sessions (`command_line_history`).
+const HISTORY_LINES: usize = 50;
 
 #[derive(Default)]
 pub struct CommandLine {
@@ -47,8 +49,8 @@ pub struct CommandLine {
     chosen: Option<usize>,
     /// The suggestions are put away until the line changes.
     dismissed: bool,
-    /// The earlier line an arrow key brought back, counted from the newest.
-    recalled: Option<usize>,
+    /// The list shows the earlier lines, oldest first.
+    history: bool,
     /// The field, and the key taken from it at the start of this frame.
     field: Option<egui::Id>,
     key: Option<Key>,
@@ -163,7 +165,11 @@ fn poll(app: &mut SolveApp) -> bool {
     let Some(running) = app.command_line.running.take() else { return false };
     let result = if reply["ok"] == true { Ok(&reply["result"]) } else { Err(reply["error"].as_str().unwrap_or_default().to_string()) };
     let failed = result.is_err();
+    let line = running.job.line.clone();
     let again = app.command_line.state.finished(running.job, result);
+    if !failed {
+        remember(&mut app.preferences.command_line_history, line);
+    }
     if failed {
         // The panel says it, beside the line that is to be put right.
         app.status = None;
@@ -174,6 +180,14 @@ fn poll(app: &mut SolveApp) -> bool {
         app.command_line.dismissed = true;
     }
     true
+}
+
+/// Adds a line that ran to the earlier ones, once, as the newest.
+fn remember(history: &mut Vec<String>, line: String) {
+    history.retain(|earlier| *earlier != line);
+    history.push(line);
+    let extra = history.len().saturating_sub(HISTORY_LINES);
+    history.drain(..extra);
 }
 
 fn run(app: &mut SolveApp, panel: &mut CommandLine, job: Job) {
@@ -213,6 +227,8 @@ impl CommandLine {
             }
             _ => prompt,
         };
+        self.history &= self.line.is_empty() && !self.state.busy();
+        let prompt = if self.history { Prompt { rows: earlier(&app.preferences.command_line_history), armed: false, ..prompt } } else { prompt };
         let t = Tokens::get();
         if one_row {
             return ui
@@ -280,9 +296,7 @@ impl CommandLine {
         }
         // Taller, the transcript above says what went wrong.
         let failed = match self.state.log.last() {
-            Some(Entry::Problem(say)) if one_row && self.state.wrong && self.recalled.is_none() && (self.line.is_empty() || self.dismissed) => {
-                Some(say)
-            }
+            Some(Entry::Problem(say)) if one_row && self.state.wrong && (self.line.is_empty() || self.dismissed) => Some(say),
             _ => None,
         };
         if let Some(say) = failed.or(prompt.problem.as_ref()) {
@@ -342,7 +356,13 @@ impl CommandLine {
             Some(Key::Escape) => self.escape(&ctx, id),
             Some(Key::Tab) if open => accepted = Some(self.chosen.unwrap_or(0)),
             Some(key @ (Key::ArrowUp | Key::ArrowDown)) if open => self.choose(key == Key::ArrowDown, prompt),
-            Some(key @ (Key::ArrowUp | Key::ArrowDown)) => self.recall(key == Key::ArrowUp),
+            // The newest is at the bottom, next to the field.
+            Some(Key::ArrowUp) if self.line.is_empty() && !self.state.busy() && !app.preferences.command_line_history.is_empty() => {
+                self.history = true;
+                self.dismissed = false;
+                self.chosen = earlier(&app.preferences.command_line_history).len().checked_sub(1);
+                ctx.request_repaint();
+            }
             _ => {}
         }
         let hint = if !prompt.entered.is_empty() { ask_words(&prompt.ask) } else { tr!("ui.command_line.hint").to_string() };
@@ -359,7 +379,6 @@ impl CommandLine {
                 self.line.clear();
                 self.state.cancel();
                 self.focus = true;
-                self.recalled = None;
                 self.state.wrong = false;
             }
         }
@@ -380,7 +399,6 @@ impl CommandLine {
         if response.changed() {
             self.chosen = None;
             self.dismissed = false;
-            self.recalled = None;
         }
         let entered = response.lost_focus() && ctx.input(|i| i.key_pressed(Key::Enter));
         let mut start = None;
@@ -433,7 +451,6 @@ impl CommandLine {
         if self.running.is_some() {
             return None;
         }
-        self.recalled = None;
         self.state.wrong = false;
         if !self.state.busy()
             && let Some((verb, placed)) = drawing(app)
@@ -484,6 +501,7 @@ impl CommandLine {
     fn escape(&mut self, ctx: &egui::Context, id: egui::Id) {
         self.state.wrong = false;
         if self.chosen.take().is_some() {
+            self.history = false;
             return;
         }
         if !self.line.is_empty() {
@@ -493,7 +511,6 @@ impl CommandLine {
         } else {
             ctx.memory_mut(|m| m.surrender_focus(id));
         }
-        self.recalled = None;
     }
 
     /// An arrow key in the suggestions.
@@ -518,24 +535,14 @@ impl CommandLine {
             Some(at) => at.checked_sub(1).unwrap_or(last),
         });
     }
+}
 
-    /// An arrow key with no suggestions: the lines that ran before.
-    fn recall(&mut self, older: bool) {
-        let mut ran: Vec<&String> =
-            self.state.log.iter().rev().filter_map(|e| if let Entry::Ran { line, .. } = e { Some(line) } else { None }).collect();
-        ran.dedup();
-        let at = match (self.recalled, older) {
-            (None, true) => Some(0),
-            (Some(at), true) => Some((at + 1).min(ran.len().saturating_sub(1))),
-            (Some(at), false) => at.checked_sub(1),
-            (None, false) => return,
-        };
-        let line = at.and_then(|at| ran.get(at).map(|line| (*line).clone()));
-        self.recalled = at.filter(|_| line.is_some());
-        self.line = line.unwrap_or_default();
-        self.to_end = true;
-        self.dismissed = true;
-    }
+/// The earlier lines as a list, oldest first. The setting may hold anything.
+fn earlier(history: &[String]) -> Vec<Row> {
+    let shown = history.iter().filter(|line| !line.is_empty() && line.len() <= language::MAX_LINE && !line.contains(char::is_control));
+    let rows: Vec<Row> = shown.map(|line| Row { text: line.clone(), kind: String::new(), detail: String::new(), is_command: false }).collect();
+    let extra = rows.len().saturating_sub(HISTORY_LINES);
+    rows.into_iter().skip(extra).collect()
 }
 
 /// What was entered before the line that is typed.

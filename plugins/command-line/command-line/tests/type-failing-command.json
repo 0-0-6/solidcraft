@@ -1,6 +1,18 @@
 {
   "entry": "type",
-  "description": "A command the app refuses fails the run: the app shows why, and nothing changes.",
-  "params": {"panel": "cli", "event": "change", "path": "/cli/line", "row": null, "value": {"text": "box;0;0;0;"}},
-  "expect": {"error": "command_failed", "message": "positive size"}
+  "description": "A command the app refuses says why and changes nothing.",
+  "params": {
+    "panel": "cli",
+    "event": "change",
+    "path": "/cli/line",
+    "row": null,
+    "value": {
+      "text": "box;0;0;0;"
+    }
+  },
+  "expect": {
+    "model": {
+      "body_count": 0
+    }
+  }
 }

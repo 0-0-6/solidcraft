@@ -128,12 +128,12 @@ fn a_name_finds_its_command() {
     };
     assert_eq!(one("box"), "Box");
     assert_eq!(one("solid.box"), "Box");
-    assert_eq!(one("BooleanUnion"), "Union");
+    assert_eq!(one("CenterDiameterCircle"), "Circle");
     assert_eq!(one("sph"), "Sphere");
     // An exact name wins over the names that start with it.
     assert_eq!(one("circle"), "Circle");
-    assert!(matches!(find("rect"), Found::One(v) if v.name == "Rectangle"));
-    assert!(matches!(find("arra"), Found::Many(hits) if hits.len() == 3));
+    assert!(matches!(find("rectangle"), Found::One(v) if v.name == "Rectangle"));
+    assert!(matches!(find("three"), Found::Many(hits) if hits.len() == 3));
     assert_eq!(find("nonsense"), Found::None);
 }
 
@@ -196,8 +196,8 @@ fn the_prompt_follows_the_line_as_it_is_typed() {
     assert!(prompt("box 40 20 5 ").starts_with("Box 40 20 5 › Enter to run  ("));
     assert_eq!(prompt("box 1 2 3 4 "), "✗ Box takes no more inputs: `4`");
     assert_eq!(prompt("box nope=1 "), "✗ Box has no option nope");
-    let view = state.typed(&mut host, "arra");
-    assert_eq!(view.rows[0], ("verb:ArrayLinear".into(), "ArrayLinear   Dir1 Count1 Spacing1 (bodies)".into()));
+    let view = state.typed(&mut host, "three");
+    assert_eq!(view.rows[0], ("verb:ThreePointArc".into(), "ThreePointArc   Start End Through".into()));
     assert!(host.ran.is_empty());
 }
 
@@ -273,12 +273,12 @@ fn what_is_selected_in_the_view_is_taken() {
     enter(&mut state, &mut host, "shell 1");
     assert_eq!(host.last().1, json!({"thickness": "1", "faces": [[1.0, 2.0, 5.0]], "body": "Body1"}));
     host.selected = ["A", "B", "C"].map(|n| json!({"type": "body", "name": n})).to_vec();
-    enter(&mut state, &mut host, "subtract");
+    enter(&mut state, &mut host, "combinecut");
     assert_eq!(host.last(), ("solid.combine", json!({"operation": "cut", "target": "A", "tools": ["B", "C"]})));
     enter(&mut state, &mut host, "delete");
     assert_eq!(host.last(), ("selection.delete", json!({"items": host.selected})));
     // Typed names win over the selection.
-    enter(&mut state, &mut host, "union X Y Z");
+    enter(&mut state, &mut host, "combinejoin X Y Z");
     assert_eq!(host.last().1, json!({"operation": "join", "target": "X", "tools": ["Y", "Z"]}));
 }
 
@@ -287,7 +287,7 @@ fn a_command_that_needs_nothing_runs_at_once() {
     let (mut host, mut state) = (Fake::default(), State::default());
     enter(&mut state, &mut host, "extrudecut");
     assert_eq!(host.last(), ("solid.extrude", json!({"through_all": true, "operation": "cut"})));
-    enter(&mut state, &mut host, "selnone");
+    enter(&mut state, &mut host, "clearselection");
     assert_eq!(host.last(), ("select.clear", json!({})));
 }
 
@@ -318,9 +318,9 @@ fn a_click_starts_a_command_and_changes_its_options() {
     click(&mut state, &mut host, "option:centered");
     enter(&mut state, &mut host, "3");
     assert_eq!(host.last().1, json!({"length": "40", "width": "2", "height": "3", "operation": "join", "corner": ["1", "1", "1"], "centered": true}));
-    state.typed(&mut host, "arra");
-    let view = click(&mut state, &mut host, "verb:ArrayPolar");
-    assert!(view.prompt.starts_with("ArrayPolar › Count"), "{}", view.prompt);
+    state.typed(&mut host, "three");
+    let view = click(&mut state, &mut host, "verb:ThreePointCircle");
+    assert!(view.prompt.starts_with("ThreePointCircle › P0"), "{}", view.prompt);
     state.cancel(&mut host);
     state.typed(&mut host, "s");
     let view = click(&mut state, &mut host, "verb:Sphere");
@@ -343,7 +343,7 @@ fn a_failed_command_stays_and_a_line_of_the_log_comes_back() {
 #[test]
 fn an_unclear_or_unknown_name_stays_in_the_field() {
     let (mut host, mut state) = (Fake::default(), State::default());
-    assert_eq!(enter(&mut state, &mut host, "arra 1").field, "arra 1");
+    assert_eq!(enter(&mut state, &mut host, "three 1").field, "three 1");
     assert_eq!(enter(&mut state, &mut host, "nonsense").field, "nonsense");
     assert_eq!(said(&state), "✗ Unknown command: nonsense");
     enter(&mut state, &mut host, "?");
@@ -365,11 +365,11 @@ fn exec_runs_one_line_or_says_what_is_missing() {
     let reply = exec(&mut host, "box 40 20 5").unwrap();
     assert_eq!((&reply["line"], &reply["command"]), (&json!("Box 40 20 5"), &json!("solid.box")));
     assert_eq!(exec(&mut host, "box 40").unwrap_err(), "Box needs: Width");
-    assert!(exec(&mut host, "arra").unwrap_err().contains("could be ArrayLinear"));
+    assert!(exec(&mut host, "three").unwrap_err().contains("could be ThreePointArc"));
     // A command without a schema takes any option; a loft's sections are sketches.
     exec(&mut host, "loft Sketch1 Sketch2 ruled=yes").unwrap();
     assert_eq!(host.last().1, json!({"sections": [{"sketch": "Sketch1"}, {"sketch": "Sketch2"}], "ruled": "yes"}));
-    exec(&mut host, "plane3point 0,0,0 1,0,0 0,1,0").unwrap();
+    exec(&mut host, "planethroughthreepoints 0,0,0 1,0,0 0,1,0").unwrap();
     assert_eq!(host.last().1["b"], json!({"point": [1.0, 0.0, 0.0]}));
 }
 
@@ -385,7 +385,7 @@ fn odd_text_is_refused_not_a_crash() {
         "line ,, @1,1",
         "box  é",
         ";;;",
-        "union , ,",
+        "combinejoin , ,",
         "move -",
         "option:é",
         "fillet \"\" \"\"",

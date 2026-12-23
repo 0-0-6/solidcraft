@@ -120,14 +120,15 @@ fn a_name_means_its_command_or_the_only_one_that_starts_so() {
     for (text, id) in [
         ("box", "solid.box"),
         ("solid.box", "solid.box"),
-        ("BooleanUnion", "solid.combine"),
+        ("CombineJoin", "solid.combine"),
+        ("CenterDiameterCircle", "sketch.circle.center"),
         ("sph", "solid.sphere"),
         ("thicken", "surface.thicken"),
         ("other.box", "other.box"),
     ] {
         assert_eq!(first(text), (id.to_string(), true), "{text}");
     }
-    assert!(!first("arra").1, "three arrays");
+    assert!(!first("three").1, "an arc, a circle and a rectangle");
     assert_eq!(first("nonsense"), (String::new(), false));
 }
 
@@ -182,9 +183,9 @@ fn suggestions_are_names_then_options_then_choices() {
     let mut t = Typist::new();
     let texts = |p: &Prompt| p.rows.iter().map(|r| r.text.clone()).collect::<Vec<_>>();
     // The names that start with it come first, then those that hold it.
-    let prompt = t.prompt("arra");
+    let prompt = t.prompt("three");
     assert!(prompt.armed);
-    assert_eq!(texts(&prompt), ["ArrayLinear", "ArrayPolar", "ArrayPath", "SketchArrayPolar", "SketchArray"]);
+    assert_eq!(texts(&prompt), ["ThreePointArc", "ThreePointCircle", "ThreePointRectangle", "PlaneThroughThreePoints"]);
     assert_eq!(texts(&t.prompt("box 40 o")), ["Operation="]);
     // The seldom used ones only once they are asked for.
     assert_eq!(texts(&t.prompt("box 40 cent")), ["Center=", "Centered="]);
@@ -192,7 +193,7 @@ fn suggestions_are_names_then_options_then_choices() {
     let prompt = t.prompt("box 40 op=j");
     assert_eq!(texts(&prompt), ["Operation=join"]);
     assert_eq!(accept("box 40 op=j", &prompt.rows[0]), "box 40 Operation=join ");
-    assert_eq!(accept("arra", &t.prompt("arra").rows[1]), "ArrayPolar ");
+    assert_eq!(accept("three", &t.prompt("three").rows[1]), "ThreePointCircle ");
 }
 
 #[test]
@@ -229,10 +230,10 @@ fn what_is_selected_in_the_view_is_taken() {
     t.enter("");
     assert_eq!(t.args(), json!({"radius": "2", "edges": [{"body": "Body1", "index": 3}]}));
     t.host.selected = ["A", "B", "C"].map(|n| json!({"type": "body", "name": n})).to_vec();
-    t.enter("subtract");
+    t.enter("combinecut");
     assert_eq!(t.args(), json!({"operation": "cut", "target": "A", "tools": ["B", "C"]}));
     // Typed names win over the selection.
-    t.enter("union X Y Z");
+    t.enter("combinejoin X Y Z");
     assert_eq!(t.args(), json!({"operation": "join", "target": "X", "tools": ["Y", "Z"]}));
 }
 
@@ -282,7 +283,7 @@ fn a_wrong_line_stays_whole_and_a_failed_command_gives_its_line_back() {
     let mut t = Typist::new();
     assert_eq!(t.enter("box 1 2 nope=3"), Outcome::Kept);
     assert!(!t.state.busy());
-    assert_eq!((t.enter("arra 1"), t.enter("nonsense")), (Outcome::Kept, Outcome::Kept));
+    assert_eq!((t.enter("three 1"), t.enter("nonsense")), (Outcome::Kept, Outcome::Kept));
     let Outcome::Run(job) = t.state.submit(&mut t.host, &t.names, "box 1 2 0") else { panic!("it runs") };
     let again = t.state.finished(job, Err("the kernel refused".into()));
     assert_eq!((again.as_deref(), t.state.busy()), (Some("Box 1 2 0"), false));
@@ -310,7 +311,7 @@ fn odd_text_is_refused_not_a_crash() {
         "line [",
         "line ,, @1,1",
         "box  é",
-        "union , ,",
+        "combinejoin , ,",
         "move -",
         "fillet \"\" \"\"",
         "box ={[(",
@@ -397,10 +398,12 @@ fn the_keys_complete_choose_recall_and_cancel() {
     type_in(&mut h, "box 1 2 3");
     keys(&mut h, &["Enter"]);
     h.frames(4);
-    keys(&mut h, &["Up"]);
-    assert_eq!(h.app.command_line.line, "Box 1 2 3");
-    keys(&mut h, &["Down"]);
-    assert_eq!(h.app.command_line.line, "");
+    // Up lists the earlier lines, the newest chosen; Enter brings it back, and Enter runs it.
+    keys(&mut h, &["Up", "Enter"]);
+    assert_eq!((h.app.command_line.line.as_str(), bodies(&h)), ("Box 1 2 3 ", 1));
+    keys(&mut h, &["Escape", "Up", "Escape"]);
+    assert!(!h.app.command_line.history && h.app.command_line.line.is_empty());
+    assert_eq!(h.app.preferences.command_line_history, ["Box 1 2 3"], "kept for the next session");
     type_in(&mut h, "box");
     keys(&mut h, &["Enter"]);
     assert!(h.app.command_line.state.busy());
@@ -463,4 +466,14 @@ fn typed_points_go_to_the_drawing_tool() {
     h.frames(6);
     enter(&mut h, "Box 1 2 3");
     assert_eq!(bodies(&h), 2);
+}
+
+#[test]
+fn earlier_lines_are_kept_once_and_a_strange_setting_is_harmless() {
+    let mut history: Vec<String> = (0..HISTORY_LINES + 5).map(|i| format!("Sphere {i}")).collect();
+    remember(&mut history, "Sphere 20".into());
+    assert_eq!((history.len(), history.last().map(String::as_str)), (HISTORY_LINES, Some("Sphere 20")));
+    assert_eq!(history.iter().filter(|line| *line == "Sphere 20").count(), 1);
+    let odd = ["", "a\nb", &"9".repeat(MAX_LINE + 1), "Box 1 2 3"].map(String::from);
+    assert_eq!(earlier(&odd).len(), 1);
 }
