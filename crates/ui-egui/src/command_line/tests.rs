@@ -211,6 +211,21 @@ fn points_are_read_in_order_and_from_the_last_one() {
     assert_eq!(t.args(), json!({"points": ["p1", ["5", "5"], ["6", "6"]]}));
 }
 
+/// `10<90` is a distance and an angle, from the origin or, after `@`, from the last point.
+#[test]
+fn a_point_can_be_a_distance_and_an_angle() {
+    let mut t = Typist::new();
+    t.enter("sketchmove 10<90 l1");
+    let at = |args: &Value, i: usize| args["translate"][i].as_f64().unwrap();
+    let args = t.args();
+    assert!(at(&args, 0).abs() < 1e-9 && (at(&args, 1) - 10.0).abs() < 1e-9, "{args}");
+    t.enter("line 5,5 @10<0");
+    assert_eq!(t.args()["points"][1], json!(["15", "5"]));
+    for wrong in ["line 0,0 10<", "line 0,0 <45", "line 0,0 1<2<3", "line 0,0 @a<5"] {
+        assert_eq!(t.enter(wrong), Outcome::Kept, "{wrong}");
+    }
+}
+
 /// SolidCraft reads plain numbers in mm, and text in the design's unit.
 #[test]
 fn plain_numbers_are_converted_from_the_designs_unit() {
@@ -277,6 +292,11 @@ fn a_line_for_a_drawing_tool_is_points_or_what_finishes_it() {
     assert_eq!(whole.args()["center"], json!(on));
     assert_eq!(read(&placed, "Box 1 2 3"), Ok(ToolLine::Other));
     assert_eq!(read(&placed, "1,2,3"), Err(Say::NotAPoint("1,2,3".into())));
+    // A line's segment by its length alone, once it has a start.
+    let line = t.names.row("sketch.line").unwrap();
+    assert_eq!(for_tool(line, &placed, "mm", "40"), Ok(ToolLine::Length("40".into())));
+    assert_eq!(for_tool(line, &[], "mm", "40"), Err(Say::NotAPoint("40".into())));
+    assert_eq!((coordinates([25.4, -0.0], "in"), coordinates([1.0 / 3.0, 20.0], "mm")), ("1,0".into(), "0.333333,20".into()));
     assert_eq!((tool_ask(circle, 0), tool_ask(circle, 1)), (input("Center", "x,y", None), input("Radius", "", None)));
 }
 
@@ -463,6 +483,22 @@ fn typed_points_go_to_the_drawing_tool() {
     assert!(h.app.tool.as_ref().is_some_and(|t| t.pts.is_empty()), "ready for the next one");
     keys(&mut h, &["Escape"]);
     assert!(h.app.tool.is_none());
+    // What was drawn is one line, which draws it again.
+    let history = |h: &Harness| h.app.preferences.command_line_history.clone();
+    assert!(history(&h).contains(&"Line 0,0 40,0 @0,20".to_string()), "{:?}", history(&h));
+    // A length goes toward the pointer; it never was in the view, so along X.
+    enter(&mut h, "Line");
+    enter(&mut h, "0,50");
+    enter(&mut h, "30");
+    enter(&mut h, "@5<90");
+    enter(&mut h, "");
+    assert_eq!(history(&h).last().map(String::as_str), Some("Line 0,50 30,50 @5<90"));
+    assert_eq!(curves(&mut h), 5);
+    // A shape with a fixed number of points is done with its last one.
+    enter(&mut h, "Rectangle");
+    enter(&mut h, "60,0 @10,5");
+    assert_eq!(history(&h).last().map(String::as_str), Some("Rectangle 60,0 @10,5"));
+    keys(&mut h, &["Escape"]);
     // Finish leaves the sketch's workspace, and typing goes on.
     enter(&mut h, "Finish");
     h.frames(6);

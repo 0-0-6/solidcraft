@@ -16,7 +16,8 @@ The prompt follows the line as you type: what is entered so far, then the next i
   is the one you gave last time, and Enter on an empty line takes it.
 - **Options** are `Name=value`, anywhere after the command's name. Any case and any start of the name
   or the choice will do: `op=j`.
-- **Points** are `x,y` or `x,y,z`; `@dx,dy` goes from the point before. Lengths are in the design's
+- **Points** are `x,y` or `x,y,z`, or a distance and an angle in degrees, `10<45`. After `@` they go
+  from the point before: `@5,0`, `@10<45`. Lengths are in the design's
   unit and can be expressions (`w/2`, or `"w / 2"` in quotes when they hold a space).
 - **What is selected in the view is taken.** `Fillet 2` rounds the selected edges, `Shell 1` opens the
   selected faces, `Move 10,0,0` moves the selected bodies, and `CombineCut` cuts the other selected
@@ -32,7 +33,7 @@ Extrude 5
 
 In an open sketch, a shape's name alone starts its drawing tool: `Line`, then click in the view or
 type points, in any order. A value finishes what clicks began: `Circle`, a click for the centre, then
-`5`. Enter on an empty line ends the tool. Typed points also go to a tool started from the toolbar.
+`5`. While drawing a line, a length alone draws the next segment that long, toward the pointer. Enter on an empty line ends the tool. Typed points also go to a tool started from the toolbar.
 
 | Key | |
 |---|---|

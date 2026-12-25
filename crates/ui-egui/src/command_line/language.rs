@@ -541,14 +541,23 @@ struct Reading {
 }
 
 impl Reading {
-    /// `x,y`, `x,y,z`, or `@dx,dy` from the point before; a point's name as text. Coordinates go
+    /// `x,y`, `x,y,z`, or a distance and an angle in degrees, `10<45`; after `@` from the point
+    /// before; a point's name as text. Coordinates go
     /// as text, which SolidCraft reads in the design's unit; `mm` ones must be numbers in mm.
     fn point(&mut self, text: &str, mm: bool) -> Result<Value, Say> {
         let (relative, body) = text.strip_prefix('@').map_or((false, text), |rest| (true, rest));
         if body.starts_with(['[', '{']) {
             return serde_json::from_str(body).map_err(|_| Say::NotAPoint(text.into()));
         }
-        let parts: Vec<String> = split(body, |c| c == ',').iter().map(|p| unquoted(p).to_string()).collect();
+        let parts: Vec<String> = match body.split_once('<') {
+            Some((distance, angle)) => {
+                let number = |t: &str| t.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+                let (Some(distance), Some(angle)) = (number(distance), number(angle)) else { return Err(Say::NotAPoint(text.into())) };
+                let at = cad_geom::label_place::polar(angle.to_radians(), distance);
+                vec![at.x.to_string(), at.y.to_string()]
+            }
+            None => split(body, |c| c == ',').iter().map(|p| unquoted(p).to_string()).collect(),
+        };
         if parts.len() < 2 && !relative && body.parse::<f64>().is_err() {
             return Ok(json!(unquoted(body)));
         }
@@ -926,6 +935,12 @@ impl State {
         self.active.is_some()
     }
 
+    /// What a drawing tool made from points typed here, as the line that makes it again.
+    pub fn drew(&mut self, line: String) {
+        self.note(Entry::Ran { line: line.clone(), result: String::new() });
+        self.last = Some(line);
+    }
+
     /// Drops the command that is being filled in.
     pub fn cancel(&mut self) {
         self.active = None;
@@ -1264,6 +1279,8 @@ impl State {
 pub enum ToolLine {
     /// Points for the tool, in mm.
     Points(Vec<[f64; 2]>),
+    /// The length of the next segment, toward the pointer.
+    Length(String),
     /// It goes on with something else, such as a radius: the whole command as a line.
     Finish(String),
     /// Another command.
@@ -1279,7 +1296,11 @@ pub fn for_tool(verb: &Verb, placed: &[(Option<String>, [f64; 2])], unit: &str, 
     }
     let unit = millimetres(unit);
     let shown = |at: &[f64; 2]| at.iter().map(|v| (v / unit).to_string()).collect::<Vec<_>>();
-    if words.iter().any(|w| !w.contains(',')) {
+    if let Some(word) = words.iter().find(|w| !w.contains([',', '<'])) {
+        if matches!(verb.inputs.first(), Some(Slot { kind: Kind::Points(_), .. })) {
+            let alone = words.len() == 1 && !placed.is_empty() && !word.starts_with('@');
+            return if alone { Ok(ToolLine::Length(word.clone())) } else { Err(Say::NotAPoint(word.clone())) };
+        }
         let given = placed.iter().map(|(name, at)| match name {
             // A place on a curve or a crossing holds commas of its own.
             Some(name) if name.contains(',') => format!("\"{name}\""),
@@ -1299,6 +1320,17 @@ pub fn for_tool(verb: &Verb, placed: &[(Option<String>, [f64; 2])], unit: &str, 
         _ => Err(Say::NotAPoint(word.clone())),
     };
     words.iter().map(read).collect::<Result<_, _>>().map(ToolLine::Points)
+}
+
+/// A place in mm as it is typed: in the design's unit, without the last digits of a click.
+pub fn coordinates(at: [f64; 2], unit: &str) -> String {
+    let unit = millimetres(unit);
+    let number = |v: f64| {
+        let text = format!("{:.6}", v / unit);
+        let text = text.trim_end_matches('0').trim_end_matches('.');
+        if text == "-0" { "0".to_string() } else { text.to_string() }
+    };
+    at.map(number).join(",")
 }
 
 /// What a drawing tool waits for after `placed` points.

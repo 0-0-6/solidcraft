@@ -926,6 +926,23 @@ pub fn restore_box_focus(app: &SolveApp, ctx: &egui::Context) {
     }
 }
 
+/// The Line tool's next segment gets this length, toward the pointer: as typed in its Length box
+/// and entered there. For a length typed in the Command Line.
+pub(crate) fn place_length(app: &mut SolveApp, length: &str) {
+    let Some(mut t) = app.tool.take() else { return };
+    sync(&mut t);
+    let toward = t.hover.as_ref().or(t.pts.last()).map(|p| p.0);
+    let boxed = t.dims.iter_mut().find(|b| b.label == "Length").map(|b| {
+        b.value = length.to_string();
+        b.locked = true;
+    });
+    let end = toward.filter(|_| boxed.is_some()).map(|at| effective(app, &t, at));
+    app.tool = Some(t);
+    if let Some(end) = end {
+        crate::tools::place(app, (end, None));
+    }
+}
+
 /// Draw the boxes of the active tool next to what they measure. Enter places the point.
 pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, proj: &Proj) {
     // Esc in a box ends the shape (the box had the keyboard, so the shortcut didn't see it).

@@ -51,9 +51,19 @@ pub struct CommandLine {
     dismissed: bool,
     /// The list shows the earlier lines, oldest first.
     history: bool,
+    /// The shape a drawing tool is making from points typed here.
+    trace: Option<Trace>,
     /// The field, and the key taken from it at the start of this frame.
     field: Option<egui::Id>,
     key: Option<Key>,
+}
+
+/// A shape in the making, as the line that draws it.
+struct Trace {
+    verb: &'static Arc<Verb>,
+    points: Vec<String>,
+    /// Where its last point is.
+    last: [f64; 2],
 }
 
 struct Running {
@@ -213,6 +223,7 @@ pub(crate) fn shared_content(app: &mut SolveApp, ui: &mut egui::Ui, one_row: boo
 impl CommandLine {
     /// Draws the panel; the command whose own dialog or tool is to open.
     fn draw(&mut self, app: &mut SolveApp, ui: &mut egui::Ui, one_row: bool) -> Option<String> {
+        self.follow(app);
         let prompt = {
             let mut host = AppHost { session: &mut app.session, info: &mut self.info };
             self.state.prompt(&mut host, catalogue(), &self.line)
@@ -352,7 +363,10 @@ impl CommandLine {
             accepted = Some(row);
         }
         match self.key.take() {
-            Some(Key::Escape) if self.line.is_empty() && drawing(app).is_some() => crate::tools::finish(app),
+            Some(Key::Escape) if self.line.is_empty() && drawing(app).is_some() => {
+                self.traced(app);
+                crate::tools::finish(app);
+            }
             Some(Key::Escape) => self.escape(&ctx, id),
             Some(Key::Tab) if open => accepted = Some(self.chosen.unwrap_or(0)),
             Some(key @ (Key::ArrowUp | Key::ArrowDown)) if open => self.choose(key == Key::ArrowDown, prompt),
@@ -446,6 +460,61 @@ impl CommandLine {
         start
     }
 
+    /// Keeps up with the drawing tool: a point clicked in the view joins those typed here, and
+    /// the shape is a line of the history once the tool is done with it.
+    fn follow(&mut self, app: &mut SolveApp) {
+        let Some(trace) = &mut self.trace else { return };
+        let now = drawing(app).filter(|(verb, _)| verb.id == trace.verb.id).and_then(|(_, placed)| placed.last().cloned());
+        match now {
+            Some((_, at)) if at != trace.last => {
+                trace.points.push(language::coordinates(at, &app.session.doc.units));
+                trace.last = at;
+            }
+            Some(_) => {}
+            None => self.traced(app),
+        }
+    }
+
+    /// The shape is done.
+    fn traced(&mut self, app: &mut SolveApp) {
+        // One point alone drew nothing.
+        if let Some(trace) = self.trace.take().filter(|trace| trace.points.len() > 1) {
+            let line = format!("{} {}", trace.verb.name, trace.points.join(" "));
+            remember(&mut app.preferences.command_line_history, line.clone());
+            self.state.drew(line);
+        }
+    }
+
+    /// Gives the drawing tool points typed here, one after another.
+    fn place(&mut self, app: &mut SolveApp, words: &[String], points: Vec<[f64; 2]>) {
+        for (word, at) in words.iter().zip(points) {
+            let Some((verb, placed)) = drawing(app) else { return };
+            let units = app.session.doc.units.clone();
+            if self.trace.is_none()
+                && let Some((_, last)) = placed.last()
+            {
+                let points = placed.iter().map(|(_, at)| language::coordinates(*at, &units)).collect();
+                self.trace = Some(Trace { verb, points, last: *last });
+            }
+            crate::tools::place(app, (cad_values::Vec2::new(at[0], at[1]), None));
+            let left = drawing(app).and_then(|(_, placed)| placed.last().cloned());
+            // The tool refused the point and said why.
+            if left.as_ref().is_some_and(|(_, last)| *last != at) {
+                continue;
+            }
+            match &mut self.trace {
+                Some(trace) => {
+                    trace.points.push(word.clone());
+                    trace.last = at;
+                }
+                None => self.trace = Some(Trace { verb, points: vec![language::coordinates(at, &units)], last: at }),
+            }
+            if left.is_none() {
+                self.traced(app);
+            }
+        }
+    }
+
     /// Enters the line; the command whose own dialog or tool is to open.
     fn enter(&mut self, app: &mut SolveApp) -> Option<String> {
         if self.running.is_some() {
@@ -457,24 +526,37 @@ impl CommandLine {
         {
             match language::for_tool(verb, &placed, &app.session.doc.units, &self.line) {
                 Ok(ToolLine::Points(points)) => {
-                    for [x, y] in points {
-                        crate::tools::place(app, (cad_values::Vec2::new(x, y), None));
+                    let words = language::tokens(&self.line);
+                    self.place(app, &words, points);
+                    self.line.clear();
+                    return None;
+                }
+                Ok(ToolLine::Length(length)) => {
+                    if self.trace.is_none()
+                        && let Some((_, last)) = placed.last()
+                    {
+                        self.trace = Some(Trace { verb, points: vec![language::coordinates(*last, &app.session.doc.units)], last: *last });
                     }
+                    crate::sketch_dims::place_length(app, &length);
+                    self.follow(app);
                     self.line.clear();
                     return None;
                 }
                 Ok(ToolLine::Finish(line)) => {
                     self.line = line;
+                    // The run itself is a line of the history.
+                    self.trace = None;
                     if let Some(tool) = app.tool.as_mut() {
                         tool.pts.clear();
                         crate::sketch_dims::reset(tool);
                     }
                 }
                 Ok(ToolLine::Other) if self.line.trim().is_empty() => {
+                    self.traced(app);
                     crate::tools::finish(app);
                     return None;
                 }
-                Ok(ToolLine::Other) => {}
+                Ok(ToolLine::Other) => self.traced(app),
                 Err(say) => {
                     self.state.say(say);
                     return None;
